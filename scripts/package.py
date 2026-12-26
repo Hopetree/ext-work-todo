@@ -36,8 +36,8 @@ REQUIRED_RUNTIME_FILES = [
     "icons/icon48.png",
     "icons/icon128.png",
     "LICENSE",
-    "README.md",
     "THIRD_PARTY_NOTICES.md",
+    "docs/dataroost.md",
 ]
 
 
@@ -88,7 +88,7 @@ def verify_zip(output: Path, expected_version: str) -> list[str]:
             fail("manifest.json is not at the archive root")
         if any(name.startswith("/") or ".." in Path(name).parts for name in names):
             fail("archive contains an unsafe path")
-        forbidden_prefixes = ("tests/", "scripts/", "node_modules/", ".github/", "docs/")
+        forbidden_prefixes = ("tests/", "scripts/", "node_modules/", ".github/", "docs/screenshots/")
         if any(name.startswith(forbidden_prefixes) for name in names):
             fail("archive contains development-only files")
         manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
