@@ -1,0 +1,612 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  applyCommand,
+  archiveTask,
+  archiveToCsv,
+  buildWeeklyReport,
+  compareTasks,
+  countActiveFilters,
+  createList,
+  createTask,
+  DEFAULT_FILTERS,
+  defaultDueDate,
+  deleteArchivedTasks,
+  deleteList,
+  docToList,
+  docToTask,
+  DomainError,
+  emptyState,
+  filterTasks,
+  isConflictRecordId,
+  isDefaultFilters,
+  listToDoc,
+  normalizeFilters,
+  normalizeSettingsEntries,
+  normalizeTags,
+  originalIdFromConflict,
+  renameList,
+  reorderLists,
+  reorderTasks,
+  restoreTask,
+  restoreTasks,
+  saveReportDraft,
+  setDefaultPriority,
+  setTaskCompleted,
+  setTaskProgress,
+  setTaskSuspended,
+  taskToDoc,
+  updateTask,
+} from '../../src/domain.js'
+
+function context(start = '2026-12-21T01:00:00.000Z') {
+  let tick = 0
+  let id = 0
+  return {
+    now: start,
+    tick(step = 1000) {
+      tick += step
+      this.now = new Date(Date.parse(start) + tick).toISOString()
+      return this.now
+    },
+    id(prefix) {
+      id += 1
+      return `${prefix}-test-${id}`
+    },
+  }
+}
+
+function run(state, type, payload, ctx) {
+  return applyCommand(state, type, payload, ctx)
+}
+
+function addList(state, name, ctx) {
+  return createList(state, { name }, ctx)
+}
+
+function addTask(state, listId, title, ctx) {
+  return createTask(state, { title, listId }, ctx)
+}
+
+test('defaultDueDate is the Friday of the current Monday–Sunday week', () => {
+  const local = (y, m, d, h = 12) => new Date(y, m - 1, d, h)
+  assert.equal(defaultDueDate(local(2026, 12, 21)), '2026-12-25') // Monday
+  assert.equal(defaultDueDate(local(2026, 12, 25)), '2026-12-25') // Friday
+  assert.equal(defaultDueDate(local(2026, 12, 26)), '2026-12-25') // Saturday
+  assert.equal(defaultDueDate(local(2026, 12, 27)), '2026-12-25') // Sunday
+  assert.equal(defaultDueDate(local(2027, 1, 1)), '2027-01-01') // Friday across year boundary
+  assert.equal(defaultDueDate(local(2027, 1, 3)), '2027-01-01') // Sunday
+})
+
+test('lists can be created, renamed, reordered and soft-deleted', () => {
+  const ctx = context()
+  let state = emptyState()
+  let out = addList(state, '  工作  ', ctx)
+  state = out.state
+  const workId = out.result.listId
+  ctx.tick()
+  out = addList(state, '生活', ctx)
+  state = out.state
+  const lifeId = out.result.listId
+  assert.deepEqual(state.lists.map((l) => [l.name, l.order]), [['工作', 1000], ['生活', 2000]])
+
+  ctx.tick()
+  state = renameList(state, { listId: workId, name: '本职工作' }, ctx).state
+  assert.equal(state.lists[0].name, '本职工作')
+
+  ctx.tick()
+  state = reorderLists(state, { listIds: [lifeId, workId] }, ctx).state
+  assert.deepEqual(
+    state.lists.slice().sort((a, b) => a.order - b.order).map((l) => l.name),
+    ['生活', '本职工作'],
+  )
+  assert.throws(
+    () => reorderLists(state, { listIds: [lifeId] }, ctx),
+    (error) => error instanceof DomainError && error.code === 'invalid_reorder',
+  )
+})
+
+test('deleting a list archives its active tasks, keeps already archived tasks, and keeps list metadata', () => {
+  const ctx = context()
+  let state = emptyState()
+  let out = addList(state, '工作', ctx)
+  state = out.state
+  const workId = out.result.listId
+  state = addList(state, '工作', ctx).state
+  const a = addTask(state, workId, 'A', ctx)
+  state = a.state
+  const b = addTask(state, workId, 'B', ctx)
+  state = b.state
+  ctx.tick()
+  state = archiveTask(state, { taskId: a.result.taskId }, ctx).state
+  const archivedAt = state.tasks.find((t) => t.id === a.result.taskId).archivedAt
+  ctx.tick(5000)
+  const result = deleteList(state, { listId: workId }, ctx)
+  state = result.state
+  assert.deepEqual(result.result.archivedTaskIds, [b.result.taskId])
+  assert.ok(state.lists.find((l) => l.id === workId).deletedAt)
+  assert.ok(!state.lists.find((l) => l.id === workId).deletedAt === false)
+  assert.equal(state.tasks.find((t) => t.id === b.result.taskId).archived, true)
+  assert.equal(state.tasks.find((t) => t.id === a.result.taskId).archivedAt, archivedAt)
+  assert.throws(
+    () => addTask(state, workId, 'C', ctx),
+    (error) => error.code === 'invalid_list',
+  )
+})
+
+test('creating a task uses the default priority, Friday due date, top order and auto-creates an inbox', () => {
+  const ctx = context()
+  let state = emptyState()
+  state = setDefaultPriority(state, { priority: 'high' }).state
+  const first = createTask(state, { title: '  写周报  ' }, ctx)
+  state = first.state
+  assert.equal(state.lists.length, 1)
+  assert.equal(state.lists[0].name, '收件箱')
+  const task = state.tasks[0]
+  assert.equal(task.title, '写周报')
+  assert.equal(task.priority, 'high')
+  assert.equal(task.dueDate, '2026-12-25')
+  assert.equal(task.listId, state.lists[0].id)
+  assert.equal(task.progress, 0)
+  assert.equal(task.completed, false)
+  assert.equal(task.order, -1)
+
+  ctx.tick()
+  const second = createTask(state, { title: '第二个任务', listId: state.lists[0].id }, ctx)
+  state = second.state
+  const secondTask = state.tasks.find((t) => t.id === second.result.taskId)
+  assert.ok(secondTask.order < task.order)
+  assert.equal(secondTask.priority, 'high')
+  assert.equal(state.lists.length, 1)
+})
+
+test('task fields can be edited and moving to another list places the task first there', () => {
+  const ctx = context()
+  let state = emptyState()
+  let out = addList(state, '工作', ctx)
+  state = out.state
+  const workId = out.result.listId
+  state = addList(state, '生活', ctx).state
+  const lifeId = state.lists.find((l) => l.name === '生活').id
+  const created = addTask(state, workId, '旧标题', ctx)
+  state = created.state
+  const taskId = created.result.taskId
+  ctx.tick()
+  state = updateTask(
+    state,
+    {
+      taskId,
+      patch: {
+        title: '新标题',
+        listId: lifeId,
+        priority: 'low',
+        dueDate: '2027-01-08',
+        tags: ['#家庭', '周末', '家庭'],
+        notes: '买花\n买咖啡',
+        progress: 60,
+      },
+    },
+    ctx,
+  ).state
+  const task = state.tasks[0]
+  assert.equal(task.title, '新标题')
+  assert.equal(task.listId, lifeId)
+  assert.equal(task.priority, 'low')
+  assert.equal(task.dueDate, '2027-01-08')
+  assert.deepEqual(task.tags, ['家庭', '周末'])
+  assert.equal(task.notes, '买花\n买咖啡')
+  assert.equal(task.progress, 60)
+  assert.equal(task.completed, false)
+  assert.equal(task.order, -1)
+  assert.throws(
+    () => updateTask(state, { taskId, patch: { title: '   ' } }, ctx),
+    (error) => error.code === 'invalid_title',
+  )
+  assert.throws(
+    () => updateTask(state, { taskId, patch: { dueDate: '2026-02-30' } }, ctx),
+    (error) => error.code === 'invalid_due_date',
+  )
+})
+
+test('progress and completion stay in sync in both directions', () => {
+  const ctx = context()
+  let state = emptyState()
+  const created = createTask(state, { title: '联动' }, ctx)
+  state = created.state
+  const taskId = created.result.taskId
+
+  state = setTaskProgress(state, { taskId, progress: 100 }, ctx).state
+  assert.equal(state.tasks[0].progress, 100)
+  assert.equal(state.tasks[0].completed, true)
+
+  state = setTaskProgress(state, { taskId, progress: 70 }, ctx).state
+  assert.equal(state.tasks[0].progress, 70)
+  assert.equal(state.tasks[0].completed, false)
+
+  state = setTaskCompleted(state, { taskId, completed: true }, ctx).state
+  assert.equal(state.tasks[0].progress, 100)
+  assert.equal(state.tasks[0].completed, true)
+
+  state = setTaskCompleted(state, { taskId, completed: false }, ctx).state
+  assert.equal(state.tasks[0].progress, 0)
+  assert.equal(state.tasks[0].completed, false)
+
+  assert.throws(
+    () => setTaskProgress(state, { taskId, progress: 101 }, ctx),
+    (error) => error.code === 'invalid_progress',
+  )
+  assert.throws(
+    () => setTaskProgress(state, { taskId, progress: 10.5 }, ctx),
+    (error) => error.code === 'invalid_progress',
+  )
+})
+
+test('default task comparator follows completion, suspension, manual order, priority, then updatedAt', () => {
+  const base = {
+    id: 'task-a',
+    listId: 'list-1',
+    archived: false,
+    updatedAt: '2026-12-21T00:00:00.000Z',
+    order: 0,
+  }
+  const make = (overrides) => ({ ...base, ...overrides })
+  const sorted = [
+    make({ id: 'done', completed: true, suspended: false, priority: 'high', order: -100 }),
+    make({ id: 'suspended', completed: false, suspended: true, priority: 'high', order: -99 }),
+    make({ id: 'low', completed: false, suspended: false, priority: 'low', order: 1 }),
+    make({ id: 'medium', completed: false, suspended: false, priority: 'medium', order: 1 }),
+    make({ id: 'high-old', completed: false, suspended: false, priority: 'high', order: 1 }),
+    make({ id: 'high-new', completed: false, suspended: false, priority: 'high', order: 1, updatedAt: '2026-12-22T00:00:00.000Z' }),
+    make({ id: 'manual-first', completed: false, suspended: false, priority: 'low', order: 0 }),
+  ].sort(compareTasks)
+  assert.deepEqual(sorted.map((t) => t.id), [
+    'manual-first',
+    'high-new',
+    'high-old',
+    'medium',
+    'low',
+    'suspended',
+    'done',
+  ])
+})
+
+test('reordering tasks works inside a group, keeps hidden tasks in place, and rejects cross-group drops', () => {
+  const ctx = context()
+  let state = emptyState()
+  const created = createTask(state, { title: 'A' }, ctx)
+  state = created.state
+  const listId = created.result.listId
+  const tasks = [created.result.taskId]
+  for (const title of ['B', 'C', 'D']) {
+    ctx.tick()
+    const next = addTask(state, listId, title, ctx)
+    state = next.state
+    tasks.push(next.result.taskId)
+  }
+  // Creation order is newest first: D, C, B, A.
+  const ids = () => state.tasks.slice().sort(compareTasks).map((t) => t.title)
+  assert.deepEqual(ids(), ['D', 'C', 'B', 'A'])
+
+  // Move A before D; B and C stay in their relative order.
+  ctx.tick()
+  state = reorderTasks(state, { taskId: tasks[0], targetId: tasks[3], position: 'before' }, ctx).state
+  assert.deepEqual(ids(), ['A', 'D', 'C', 'B'])
+
+  ctx.tick()
+  state = reorderTasks(state, { taskId: tasks[2], targetId: tasks[1], position: 'after' }, ctx).state
+  assert.deepEqual(ids(), ['A', 'D', 'B', 'C'])
+
+  ctx.tick()
+  state = setTaskSuspended(state, { taskId: tasks[0], suspended: true }, ctx).state
+  assert.deepEqual(ids(), ['D', 'B', 'C', 'A'])
+  assert.throws(
+    () => reorderTasks(state, { taskId: tasks[0], targetId: tasks[1], position: 'before' }, ctx),
+    (error) => error.code === 'invalid_reorder_group',
+  )
+})
+
+test('suspend state moves a task after unsuspended tasks and can be reverted', () => {
+  const ctx = context()
+  let state = emptyState()
+  const a = addTask(state, undefined, 'A', ctx)
+  state = a.state
+  ctx.tick()
+  const b = addTask(state, a.result.listId, 'B', ctx)
+  state = b.state
+  assert.deepEqual(state.tasks.slice().sort(compareTasks).map((t) => t.title), ['B', 'A'])
+  state = setTaskSuspended(state, { taskId: a.result.taskId, suspended: true }, ctx).state
+  assert.deepEqual(state.tasks.slice().sort(compareTasks).map((t) => t.title), ['B', 'A'])
+  state = setTaskSuspended(state, { taskId: b.result.taskId, suspended: true }, ctx).state
+  assert.deepEqual(state.tasks.slice().sort(compareTasks).map((t) => t.title), ['B', 'A'])
+  state = setTaskSuspended(state, { taskId: a.result.taskId, suspended: false }, ctx).state
+  assert.deepEqual(state.tasks.slice().sort(compareTasks).map((t) => t.title), ['A', 'B'])
+})
+
+test('archiving and restoring handles active lists, deleted lists, explicit targets and batches', () => {
+  const ctx = context()
+  let state = emptyState()
+  let out = addList(state, '工作', ctx)
+  state = out.state
+  const workId = out.result.listId
+  state = addList(state, '生活', ctx).state
+  const lifeId = state.lists.find((l) => l.name === '生活').id
+  let created = addTask(state, workId, 'A', ctx)
+  state = created.state
+  const a = created.result.taskId
+  ctx.tick()
+  created = addTask(state, workId, 'B', ctx)
+  state = created.state
+  const b = created.result.taskId
+  ctx.tick()
+  created = addTask(state, lifeId, 'C', ctx)
+  state = created.state
+  const c = created.result.taskId
+
+  // Archive two tasks, then restore one normally.
+  state = archiveTask(state, { taskId: a }, ctx).state
+  state = archiveTask(state, { taskId: b }, ctx).state
+  state = restoreTask(state, { taskId: a }, ctx).state
+  assert.equal(state.tasks.find((t) => t.id === a).archived, false)
+  assert.equal(state.tasks.find((t) => t.id === b).archived, true)
+
+  // Delete the work list; b was archived and keeps its list, a is archived by deletion.
+  state = deleteList(state, { listId: workId }, ctx).state
+  assert.equal(state.tasks.find((t) => t.id === b).archived, true)
+  assert.equal(state.tasks.find((t) => t.id === a).archived, true)
+  assert.equal(state.tasks.find((t) => t.id === c).archived, false)
+  state = archiveTask(state, { taskId: c }, ctx).state
+
+  // Restoring b with its deleted original list falls back to the first active list ("生活").
+  state = restoreTask(state, { taskId: b }, ctx).state
+  const restoredB = state.tasks.find((t) => t.id === b)
+  assert.equal(restoredB.archived, false)
+  assert.equal(restoredB.listId, lifeId)
+
+  // Explicit target for batch restore.
+  ctx.tick()
+  state = restoreTasks(state, { taskIds: [a, c], targetListId: lifeId }, ctx).state
+  assert.ok([a, c].every((id) => !state.tasks.find((t) => t.id === id).archived))
+  assert.ok([a, c].every((id) => state.tasks.find((t) => t.id === id).listId === lifeId))
+
+  // With no active lists left, restoring creates an inbox automatically.
+  state = deleteList(state, { listId: lifeId }, ctx).state
+  ctx.tick()
+  state = restoreTask(state, { taskId: a }, ctx).state
+  const fallback = state.lists.find((l) => l.id === state.tasks.find((t) => t.id === a).listId)
+  assert.equal(fallback.name, '收件箱')
+  assert.equal(fallback.deletedAt, null)
+})
+
+test('only archived tasks can be permanently deleted', () => {
+  const ctx = context()
+  let state = emptyState()
+  const created = createTask(state, { title: '删除我' }, ctx)
+  state = created.state
+  const id = created.result.taskId
+  assert.throws(
+    () => deleteArchivedTasks(state, { taskIds: [id] }),
+    (error) => error.code === 'task_not_archived',
+  )
+  state = archiveTask(state, { taskId: id }, ctx).state
+  const out = deleteArchivedTasks(state, { taskIds: [id] })
+  assert.equal(out.result.deletedCount, 1)
+  assert.equal(out.state.tasks.length, 0)
+  assert.throws(
+    () => deleteArchivedTasks(state, { taskIds: ['task-missing'] }),
+    (error) => error.code === 'task_not_found',
+  )
+})
+
+test('archived tasks are read-only for progress, completion, suspension and reorder', () => {
+  const ctx = context()
+  let state = emptyState()
+  const a = addTask(state, undefined, 'A', ctx)
+  state = archiveTask(a.state, { taskId: a.result.taskId }, ctx).state
+  for (const fn of [
+    () => setTaskProgress(state, { taskId: a.result.taskId, progress: 50 }, ctx),
+    () => setTaskCompleted(state, { taskId: a.result.taskId, completed: true }, ctx),
+    () => setTaskSuspended(state, { taskId: a.result.taskId, suspended: true }, ctx),
+    () => updateTask(state, { taskId: a.result.taskId, patch: { listId: a.result.listId } }, ctx),
+  ]) {
+    assert.throws(fn, (error) => error.code === 'task_archived')
+  }
+  state = updateTask(state, { taskId: a.result.taskId, patch: { title: '归档后改名', priority: 'high', notes: 'n' } }, ctx).state
+  assert.equal(state.tasks[0].title, '归档后改名')
+})
+
+test('filters combine with AND, default to unarchived, and support tag intersection', () => {
+  const ctx = context()
+  let state = emptyState()
+  let out = addList(state, '工作', ctx)
+  state = out.state
+  const listId = out.result.listId
+  let created = createTask(state, { title: '写同步方案', listId }, ctx)
+  state = created.state
+  const a = created.result.taskId
+  state = updateTask(state, { taskId: a, patch: { priority: 'high', tags: ['sync', 'docs'], notes: '涉及 DataRoost 冲突' } }, ctx).state
+  ctx.tick()
+  created = createTask(state, { title: '买咖啡', listId }, ctx)
+  state = created.state
+  const b = created.result.taskId
+  state = updateTask(state, { taskId: b, patch: { tags: ['life'], notes: '周末' } }, ctx).state
+  state = setTaskCompleted(state, { taskId: b, completed: true }, ctx).state
+  state = setTaskSuspended(state, { taskId: b, suspended: true }, ctx).state
+  state = archiveTask(state, { taskId: a }, ctx).state
+
+  assert.equal(filterTasks(state.tasks).length, 1) // default active
+  assert.equal(filterTasks(state.tasks, { archive: 'all' }).length, 2)
+  assert.equal(filterTasks(state.tasks, { archive: 'archived' })[0].id, a)
+  assert.equal(filterTasks(state.tasks, { archive: 'all', query: 'dataroost' })[0].id, a)
+  assert.equal(filterTasks(state.tasks, { archive: 'all', query: '咖啡' })[0].id, b)
+  assert.equal(filterTasks(state.tasks, { archive: 'all', tags: ['sync', 'docs'] })[0].id, a)
+  assert.equal(filterTasks(state.tasks, { archive: 'all', tags: ['sync', 'life'] }).length, 0)
+  assert.equal(filterTasks(state.tasks, { archive: 'all', completion: 'completed' })[0].id, b)
+  assert.equal(filterTasks(state.tasks, { archive: 'all', suspension: 'suspended' })[0].id, b)
+  assert.equal(filterTasks(state.tasks, { archive: 'all', priority: 'high' })[0].id, a)
+  assert.equal(filterTasks(state.tasks, { archive: 'active', priority: 'high' }).length, 0)
+
+  assert.equal(isDefaultFilters(DEFAULT_FILTERS), true)
+  assert.equal(isDefaultFilters({ query: 'x' }), false)
+  assert.equal(isDefaultFilters({ archive: 'all' }), false)
+  assert.equal(countActiveFilters({ priority: 'high', completion: 'completed', archive: 'all', suspension: 'active', tags: ['a'] }), 5)
+  assert.deepEqual(normalizeFilters({ priority: 'bad', archive: 'bad' }), {
+    query: '',
+    priority: 'all',
+    completion: 'all',
+    archive: 'active',
+    suspension: 'all',
+    tags: [],
+  })
+})
+
+test('weekly report groups by active list, includes completed tasks, and excludes archived and suspended tasks', () => {
+  const ctx = context()
+  let state = emptyState()
+  let initial = addList(state, '工作', ctx)
+  state = initial.state
+  const workId = initial.result.listId
+  state = addList(state, '生活', ctx).state
+  const lifeId = state.lists.find((l) => l.name === '生活').id
+  state = addList(state, '空列表', ctx).state
+
+  let created = createTask(state, { title: '整理同步方案', listId: workId }, ctx)
+  state = created.state
+  let a = created.result.taskId
+  state = setTaskProgress(state, { taskId: a, progress: 60 }, ctx).state
+  ctx.tick()
+  created = createTask(state, { title: '完成周报', listId: workId }, ctx)
+  state = created.state
+  const b = created.result.taskId
+  state = setTaskCompleted(state, { taskId: b, completed: true }, ctx).state
+  ctx.tick()
+  created = createTask(state, { title: '挂起的任务', listId: workId }, ctx)
+  state = created.state
+  const c = created.result.taskId
+  state = setTaskSuspended(state, { taskId: c, suspended: true }, ctx).state
+  ctx.tick()
+  created = createTask(state, { title: '要归档的任务', listId: workId }, ctx)
+  state = created.state
+  const d = created.result.taskId
+  state = archiveTask(state, { taskId: d }, ctx).state
+  ctx.tick()
+  created = createTask(state, { title: '买花', listId: lifeId }, ctx)
+  state = created.state
+  const e = created.result.taskId
+  state = setTaskProgress(state, { taskId: e, progress: 20 }, ctx).state
+
+  const report = buildWeeklyReport(state)
+  assert.equal(
+    report,
+    [
+      '本周工作',
+      '',
+      '## 工作',
+      '- 整理同步方案（60%）',
+      '- 完成周报（100%）',
+      '',
+      '## 生活',
+      '- 买花（20%）',
+    ].join('\n'),
+  )
+  assert.ok(!report.includes('挂起的任务'))
+  assert.ok(!report.includes('要归档的任务'))
+  assert.ok(!report.includes('空列表'))
+
+  const empty = buildWeeklyReport({ lists: [], tasks: [] })
+  assert.match(empty, /暂无未归档、未挂起的任务/)
+})
+
+test('report drafts, default priority setting, and normalization are persisted only when set', () => {
+  const ctx = context('2026-12-26T02:00:00.000Z')
+  let state = emptyState()
+  assert.deepEqual(state.settings, {})
+  state = setDefaultPriority(state, { priority: 'low' }).state
+  assert.deepEqual(state.settings, { defaultPriority: 'low' })
+  state = saveReportDraft(state, { text: '自定义周报' }, ctx).state
+  assert.equal(state.settings.reportDraft, '自定义周报')
+  assert.equal(state.settings.reportUpdatedAt, ctx.now)
+  assert.throws(() => setDefaultPriority(state, { priority: 'urgent' }), (error) => error.code === 'invalid_priority')
+  assert.throws(() => saveReportDraft(state, { text: 1 }, ctx), (error) => error.code === 'invalid_report')
+})
+
+test('CSV export escapes fields, guards formulas, and respects archive filters', () => {
+  const ctx = context()
+  let state = emptyState()
+  let out = addList(state, '工作, "重点"', ctx)
+  state = out.state
+  const workId = out.result.listId
+  let created = createTask(state, { title: '=SUM(A1:A2)', listId: workId }, ctx)
+  state = created.state
+  const a = created.result.taskId
+  state = updateTask(state, { taskId: a, patch: { notes: '第一行\n第二行, 含"引号"', tags: ['x', 'y'] } }, ctx).state
+  ctx.tick()
+  created = createTask(state, { title: '普通任务', listId: workId }, ctx)
+  state = created.state
+  state = updateTask(state, { taskId: created.result.taskId, patch: { notes: '+cmd' } }, ctx).state
+  state = archiveTask(state, { taskId: a }, ctx).state
+  state = archiveTask(state, { taskId: created.result.taskId }, ctx).state
+
+  const csv = archiveToCsv(state)
+  assert.ok(csv.startsWith('\uFEFF标题,所属列表,优先级,截止日期,进度(%),标签,备注,挂起,创建时间,更新时间,归档时间\r\n'))
+  assert.ok(csv.includes("'=SUM(A1:A2)"))
+  assert.ok(csv.includes('"工作, ""重点"""'))
+  assert.ok(csv.includes('第一行\n第二行, 含""引号""'))
+  assert.ok(csv.includes("'cmd") === false) // the guarded cell is "+cmd" -> "'+cmd"
+  assert.ok(csv.includes("'+cmd"))
+  assert.ok(csv.includes('x; y'))
+
+  const filtered = archiveToCsv(state, { query: '普通' })
+  const dataLines = filtered.trim().split('\r\n').slice(1)
+  assert.equal(dataLines.length, 1)
+  // The notes contain a newline, so count rows by checking titles instead.
+  assert.ok(filtered.includes('普通任务'))
+  assert.ok(!filtered.includes('SUM'))
+})
+
+test('sync document mapping round-trips and rejects invalid records', () => {
+  const ctx = context()
+  let state = emptyState()
+  const listOut = addList(state, '工作', ctx)
+  state = listOut.state
+  const created = addTask(state, listOut.result.listId, '任务', ctx)
+  state = created.state
+  const list = state.lists[0]
+  const task = state.tasks[0]
+  assert.deepEqual(docToList(listToDoc(list), list.id), list)
+  assert.deepEqual(docToTask(taskToDoc(task), task.id), task)
+
+  assert.equal(docToTask({ ...taskToDoc(task), progress: 100, completed: false }, task.id), null)
+  assert.equal(docToTask({ ...taskToDoc(task), schemaVersion: 2 }, task.id), null)
+  assert.equal(docToList({ ...listToDoc(list), id: 'list-other' }, list.id), null)
+  assert.equal(docToList({ ...listToDoc(list), name: '' }, list.id), null)
+  assert.ok(isConflictRecordId(`${task.id}~conflict~abc-123`))
+  assert.equal(originalIdFromConflict(`${task.id}~conflict~abc-123`), task.id)
+  assert.equal(originalIdFromConflict(task.id), task.id)
+})
+
+test('settings entries are normalized and unknown keys are reported separately', () => {
+  const entries = [
+    ['defaultPriority', 'high'],
+    ['reportDraft', '文本'],
+    ['reportUpdatedAt', '2026-12-26T00:00:00.000Z'],
+    ['defaultPriority', 'bad'],
+    ['other', 'value'],
+    ['reportDraft', 123],
+  ]
+  const { settings, unknown } = normalizeSettingsEntries(entries)
+  assert.deepEqual(settings, {
+    defaultPriority: 'high',
+    reportDraft: '文本',
+    reportUpdatedAt: '2026-12-26T00:00:00.000Z',
+  })
+  assert.deepEqual(unknown, ['other'])
+  assert.deepEqual(normalizeTags('a, b，A,, #c'), ['a', 'b', 'c'])
+})
+
+test('state helpers do not mutate the previous state', () => {
+  const ctx = context()
+  const initial = emptyState()
+  const withList = renameList(addList(initial, 'A', ctx).state, { listId: 'list-test-1', name: 'B' }, ctx).state
+  assert.equal(initial.lists.length, 0)
+  assert.equal(withList.lists[0].name, 'B')
+})
