@@ -38,6 +38,7 @@ PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright npx playw
 ## 数据与兼容性
 
 - `manifest.json` 的 `version` 是唯一版本来源；`package.json` 不维护版本号。发布包名与 tag 都从 manifest 推导。
+- `npm run package` 每次构建前自动递增 patch 版本；`--bump minor|major` 可指定级别；`--no-bump` / `npm run package:current` 用于按当前版本重建（CI 与 tag 发布必须使用 `--no-bump`，保证产物与已提交版本及 tag 一致）。
 - 修改存储结构或同步文档结构时必须提升 `schemaVersion` 并提供迁移；目前仅有 schema version 1。
 - 修改同步行为时请同步更新 `docs/dataroost.md` 的验证清单与 `tests/sync/run.mjs`。
 
@@ -57,17 +58,18 @@ PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright npx playw
 ```bash
 npm run verify
 npm run test:e2e
-npm run package
+npm run package       # 会递增版本；仅需验证当前版本时用 npm run package:current
 ```
 
 - `npm run test:sync` 会清空测试 Token 可访问的两个集合中的记录；只允许在专用测试数据上运行，并在说明中写明实际结果。没有真实 DataRoost 环境时，不要声称同步测试已通过。
 
 ## 发布流程（维护者）
 
-1. 更新 `manifest.json` 的 `version` 与 `CHANGELOG.md`。
-2. 本地运行 `npm run verify`、`npm run test:e2e`、`npm run package`，确认 `dist/ext-work-todo-v<version>.zip` 根目录存在 `manifest.json`，且无版本号解压目录 `dist/ext-work-todo/` 已刷新并与 ZIP 内容一致。
-3. 提交并打带注释 tag：`git tag -a v<version> -m "v<version>"`，推送提交与 tag。
-4. GitHub Actions 会重新运行校验与测试、打包并上传 artifact；`v*` tag 还会校验 tag 与 manifest 版本一致，创建 Release 并附上 ZIP。
+1. 更新 `CHANGELOG.md`。运行 `npm run package`：脚本会先把 `manifest.json` 的 patch 版本加一，再构建新版本 ZIP 与无版本号解压目录；需要 minor / major 时使用 `python3 scripts/package.py --bump minor` / `--bump major`。只想按当前版本重建时使用 `npm run package:current`。
+2. 运行 `npm run verify` 与 `npm run test:e2e`，确认 `dist/ext-work-todo-v<version>.zip` 根目录存在 `manifest.json`，且 `dist/ext-work-todo/` 已刷新并与 ZIP 内容一致；`dist/` 中只保留当前版本 ZIP。
+3. 确认无误后提交本次代码与 `manifest.json` 的版本变更（构建脚本不会自动提交）。
+4. 创建带注释 tag：`git tag -a v<version> -m "v<version>"`，推送提交与 tag。
+5. GitHub Actions 使用 `python3 scripts/package.py --no-bump` 按已提交的 manifest 版本重新运行校验与测试、打包并上传 artifact；`v*` tag 还会校验 tag 与 manifest 版本一致，创建 Release 并附上 ZIP。
 
 ## 行为准则与安全
 

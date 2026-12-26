@@ -34,6 +34,9 @@ jobs:
       - name: Unit tests
         run: npm run test:unit
 
+      - name: Version helper tests
+        run: npm run test:python
+
       - name: Static validation
         run: npm run validate
 
@@ -78,8 +81,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build release ZIP and unpacked directory from manifest version
-        run: python3 scripts/package.py
+      - name: Build release ZIP and unpacked directory from the committed manifest version
+        run: python3 scripts/package.py --no-bump
 
       - name: Upload extension package artifact
         uses: actions/upload-artifact@v4

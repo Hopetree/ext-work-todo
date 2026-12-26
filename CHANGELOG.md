@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-26
+
+### Changed
+
+- `npm run package` 每次构建前自动递增 `manifest.json` 的 patch 版本，ZIP 文件名、解压目录内的 manifest 与 Options 版本徽标随之更新；`--bump minor|major` 可指定递增级别，`npm run package:current` / `--no-bump` 可按当前版本重建。
+- `dist/` 只保留最新版本 ZIP 与无版本号解压目录 `dist/ext-work-todo/`，旧版本 ZIP 在构建成功后自动清理。
+- CI 打包使用 `--no-bump` 构建已提交的 manifest 版本，确保推送 `v*` tag 时产物版本与 tag 一致；新增 Python 版本脚本测试。
+
 ## [1.0.0] - 2026-12-26
 
 ### Added

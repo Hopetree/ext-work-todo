@@ -45,7 +45,15 @@
 npm run package
 ```
 
-`dist/ext-work-todo/` 是**当前版本的无版本号解压目录**，每次 `npm run package` 都会先清空再按运行时白名单重新生成，同时生成带版本的 `dist/ext-work-todo-v<version>.zip`。在 `chrome://extensions` 中直接选择 `dist/ext-work-todo` 即可加载；每次重新构建后在该扩展卡片上点击“重新加载”即可获得最新产物。
+`dist/ext-work-todo/` 是**当前版本的无版本号解压目录**，每次 `npm run package` 都会先清空再按运行时白名单重新生成。**每次本地构建前会自动把 `manifest.json` 的 patch 版本加一**（例如 `1.0.0 → 1.0.1`），然后生成带新版本的 `dist/ext-work-todo-v<version>.zip` 并清理 `dist/` 中旧版本的 ZIP；`dist/ext-work-todo/` 内的 `manifest.json`、Options 版本徽标也随之为新版本。
+
+```bash
+npm run package                          # 自动 patch +1 后构建（默认）
+python3 scripts/package.py --bump minor  # 自动 minor +1（1.0.1 → 1.1.0）后构建
+npm run package:current                  # 不递增版本，按当前 manifest 版本重建
+```
+
+在 `chrome://extensions` 中直接选择 `dist/ext-work-todo` 即可加载；每次重新构建后在该扩展卡片上点击“重新加载”即可获得最新产物。构建只会递增 `manifest.json`，不会自动提交或打 tag——确认无误后请按 [CONTRIBUTING.md](CONTRIBUTING.md) 的发布流程提交并创建 `v<version>` tag。
 
 ## 使用说明
 
@@ -126,10 +134,12 @@ npx playwright install chromium
 
 npm run lint          # ESLint
 npm run test:unit     # node:test 纯函数测试
+npm run test:python   # 版本递增与打包参数测试（Python 标准库）
 npm run test:e2e      # Playwright 加载真实扩展的端到端测试
 npm run validate      # 权限/CSP/密钥/SDK 固定校验等静态检查
-npm run package       # 生成 dist/ext-work-todo-v<version>.zip 与无版本号解压目录 dist/ext-work-todo/
-npm run verify        # lint + unit + validate
+npm run package       # 自动 patch 版本 +1，生成新版本 ZIP 与无版本号解压目录 dist/ext-work-todo/
+npm run package:current  # 不递增版本，按当前 manifest 版本重建
+npm run verify        # lint + unit + python + validate
 ```
 
 真实 DataRoost 同步验收需要本机可访问的 DataRoost 服务和一次性测试 Token：
@@ -142,7 +152,7 @@ DR_TOKEN_FILE=/absolute/path/to/revoked.token node tests/sync/run.mjs --auth-onl
 
 `tests/sync/run.mjs` 会清空 Token 允许的两个**测试集合**中的记录，切勿指向包含真实数据的集合。它验证真实的推送/拉取、30 秒周期 alarm、离线修改与浏览器重启恢复、冲突副本导入、`resync_required`、`strategy_required` 的两种策略、无效 Token 与权限缺失降级，以及 Token 不泄漏到其他存储键或页面。
 
-CI（`.github/workflows/ci.yml`）在 `push` / `pull_request` 上运行静态校验、单元测试、E2E，并打包上传带版本 ZIP artifact 与无版本号解压目录 artifact `ext-work-todo-unpacked`；推送 `v*` tag 时校验 tag 与 `manifest.json` 版本一致，然后创建 GitHub Release 并上传 ZIP。同步测试需要真实 DataRoost，不在 CI 中运行。
+CI（`.github/workflows/ci.yml`）在 `push` / `pull_request` 上运行静态校验、单元测试、Python 版本测试、E2E，并用 `--no-bump` 按已提交的 `manifest.json` 版本打包，上传带版本 ZIP artifact 与无版本号解压目录 artifact `ext-work-todo-unpacked`；推送 `v*` tag 时校验 tag 与 `manifest.json` 版本一致，然后创建 GitHub Release 并上传 ZIP。同步测试需要真实 DataRoost，不在 CI 中运行。
 
 ## 设计说明
 

@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Build the release ZIP and a versionless unpacked directory.
 
-The manifest is the single source of truth for project name and version.
+By default the top-level manifest.json patch version is incremented before the
+build (override with --bump minor|major, or use --no-bump for CI/tag builds).
 Outputs under dist/:
   - <name>-v<version>.zip : deterministic archive with manifest.json at its root
   - <name>/               : freshly rebuilt unpacked directory ready for
                             "Load unpacked" (no version in the directory name)
+
+Only the current version's ZIP and the unpacked directory are kept in dist/.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import re
@@ -17,6 +21,8 @@ import shutil
 import sys
 import zipfile
 from pathlib import Path
+
+from version import bump_manifest
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
@@ -132,7 +138,39 @@ def verify_unpacked(output_dir: Path, expected_version: str, expected_entries: l
         fail("manifest version inside the unpacked directory does not match")
 
 
-def main() -> None:
+def remove_stale_archives(name: str, keep: Path) -> list[str]:
+    """Keep only the archive for the version just built; dist/ reflects the latest build."""
+    removed: list[str] = []
+    if not DIST.is_dir():
+        return removed
+    for candidate in sorted(DIST.glob(f"{name}-v*.zip")):
+        if candidate.resolve() == keep.resolve():
+            continue
+        candidate.unlink()
+        removed.append(candidate.name)
+    return removed
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Bump the manifest version (unless --no-bump), then build the release ZIP and unpacked directory."
+    )
+    parser.add_argument(
+        "--no-bump",
+        action="store_true",
+        help="build the current manifest version as-is (used by CI and release-tag builds)",
+    )
+    parser.add_argument(
+        "--bump",
+        choices=("patch", "minor", "major"),
+        default="patch",
+        help="semver part incremented before building when --no-bump is not set (default: patch)",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
     manifest_path = ROOT / "manifest.json"
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -146,13 +184,23 @@ def main() -> None:
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         fail(f"manifest version must be semver, got {version!r}")
 
+    # Validate inputs before consuming a version number.
     files = collect_files()
+
+    if not args.no_bump:
+        old_version, new_version = bump_manifest(manifest_path, args.bump)
+        print(f"Bumped manifest version {old_version} -> {new_version} ({args.bump})")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        name = manifest["name"]
+        version = manifest["version"]
+
     output = DIST / f"{name}-v{version}.zip"
     unpacked = DIST / name
     digest = build_zip(files, output)
     entries = verify_zip(output, version)
     unpacked_entries = build_unpacked(files, unpacked)
     verify_unpacked(unpacked, version, entries)
+    removed_archives = remove_stale_archives(name, output)
 
     size_kb = output.stat().st_size / 1024
     print(f"Built {output.relative_to(ROOT)} ({size_kb:.1f} KiB, {len(entries)} files)")
@@ -160,6 +208,8 @@ def main() -> None:
         f"Built {unpacked.relative_to(ROOT)}/ "
         f"(unpacked v{version}, {len(unpacked_entries)} files, refreshed from scratch)"
     )
+    if removed_archives:
+        print(f"Removed previous archive(s) from dist/: {', '.join(removed_archives)}")
     print(f"SHA-256 {digest}")
     print("Unpacked directory entries:")
     for entry in unpacked_entries:
