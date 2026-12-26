@@ -36,6 +36,39 @@ export const LIMITS = Object.freeze({
   report: 200000,
 })
 
+/**
+ * DataRoost `doc` collection resource-ID convention:
+ * `<type>-<unique suffix>`. The type prefix is the lowercase business type
+ * matching the document's `kind` (`list` → `list-`, `task` → `task-`);
+ * different resource types must never share a prefix. Only the segment before
+ * the first hyphen identifies the type, so hyphens inside the suffix (UUID or
+ * conflict-copy suffixes) never change it.
+ *
+ * Suffixes are generated once at creation (`crypto.randomUUID()`) and stored
+ * in the persisted record; rendering, sync retries, conflict imports and JSON
+ * restores preserve the ID unchanged. Bare UUIDs, numeric sequences and other
+ * unprefixed IDs are not valid document resource IDs.
+ */
+export const DOC_ID_PREFIXES = Object.freeze({
+  list: 'list-',
+  task: 'task-',
+})
+const DOC_ID_SUFFIX_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,189}$/
+
+export function docTypeFromId(id) {
+  if (typeof id !== 'string') return null
+  const separator = id.indexOf('-')
+  if (separator <= 0 || separator === id.length - 1) return null
+  const prefix = id.slice(0, separator)
+  return Object.prototype.hasOwnProperty.call(DOC_ID_PREFIXES, prefix) ? prefix : null
+}
+
+export function isValidDocId(id, type) {
+  const prefix = DOC_ID_PREFIXES[type]
+  if (!prefix || typeof id !== 'string' || !id.startsWith(prefix)) return false
+  return DOC_ID_SUFFIX_RE.test(id.slice(prefix.length))
+}
+
 export class DomainError extends Error {
   constructor(code, message) {
     super(message)
@@ -98,11 +131,11 @@ export function defaultDueDate(now = new Date()) {
   return localDateKey(friday)
 }
 
-function nextId(prefix, ctx = {}) {
-  const id = typeof ctx.id === 'function' ? ctx.id(prefix) : `${prefix}-${crypto.randomUUID()}`
-  if (typeof id !== 'string' || !id.startsWith(`${prefix}-`)) {
-    throw new Error('id generator returned an invalid id')
-  }
+function nextId(type, ctx = {}) {
+  const prefix = DOC_ID_PREFIXES[type]
+  if (!prefix) throw new Error(`unknown document type: ${type}`)
+  const id = typeof ctx.id === 'function' ? ctx.id(type) : `${prefix}${crypto.randomUUID()}`
+  if (!isValidDocId(id, type)) throw new Error('id generator returned an invalid id')
   return id
 }
 
@@ -727,8 +760,8 @@ function readBackupObject(input) {
 
 function parseBackupListId(raw, index) {
   if (!isPlainObject(raw)) backupError(`第 ${index + 1} 个列表格式无效`)
-  if (typeof raw.id !== 'string' || !/^list-[A-Za-z0-9._:-]{1,190}$/.test(raw.id)) {
-    backupError(`第 ${index + 1} 个列表的 id 无效（应以 list- 开头且只含字母、数字、点、下划线、连字符或冒号）`)
+  if (!isValidDocId(raw.id, 'list')) {
+    backupError(`第 ${index + 1} 个列表的 id 无效（应为 list-<唯一后缀>，且后缀以字母或数字开头，只含字母、数字、点、下划线、连字符或冒号）`)
   }
   return raw.id
 }
@@ -763,8 +796,8 @@ function parseBackupList(raw, index) {
 
 function parseBackupTask(raw, index, listIds) {
   if (!isPlainObject(raw)) backupError(`第 ${index + 1} 个任务格式无效`)
-  if (typeof raw.id !== 'string' || !/^task-[A-Za-z0-9._:-]{1,190}$/.test(raw.id)) {
-    backupError(`第 ${index + 1} 个任务的 id 无效（应以 task- 开头且只含字母、数字、点、下划线、连字符或冒号）`)
+  if (!isValidDocId(raw.id, 'task')) {
+    backupError(`第 ${index + 1} 个任务的 id 无效（应为 task-<唯一后缀>，且后缀以字母或数字开头，只含字母、数字、点、下划线、连字符或冒号）`)
   }
   const id = raw.id
   if (typeof raw.listId !== 'string' || !listIds.has(raw.listId)) {
@@ -1308,8 +1341,8 @@ export function originalIdFromConflict(conflictId) {
 
 export function conflictKind(conflictId, payload) {
   const original = originalIdFromConflict(conflictId)
-  if (original.startsWith('list-')) return 'list'
-  if (original.startsWith('task-')) return 'task'
+  const type = docTypeFromId(original)
+  if (type) return type
   const kind = asObject(payload).kind
   return kind === 'list' || kind === 'task' ? kind : null
 }

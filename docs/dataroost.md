@@ -61,14 +61,23 @@ Token、DataRoost 配置、SDK 状态与 outbox 都持久化在 `chrome.storage.
 
 | 集合（默认名，可在设置页修改） | 模式 | 内容 |
 | --- | --- | --- |
-| `ext-work-todo.data` | `doc` | 记录 ID 为 `list-<uuid>` 或 `task-<uuid>`，载荷是完整的列表/任务 JSON 文档（`schemaVersion: 1`、`kind: "list" \| "task"`）。 |
+| `ext-work-todo.data` | `doc` | 记录 ID 固定为 `<类型前缀>-<唯一后缀>`：列表 `list-<uuid>`、任务 `task-<uuid>`；载荷是完整的列表/任务 JSON 文档（`schemaVersion: 1`、`kind: "list" \| "task"`）。 |
 | `ext-work-todo.settings` | `kv` | 业务键 `defaultPriority`、`projectName`、`reportDraft`、`reportUpdatedAt`；只有用户实际修改过的配置才写入。另有诊断键 `syncCount`、`lastTimerTick`，仅由定时同步心跳写入，不属于业务设置，也不进入 JSON 备份。 |
 
 - 数据集合必须为 `doc`、设置集合必须为 `kv`，两者不能同名；集合模式创建后不可修改。
 - 集合名规则：`^[a-z0-9][a-z0-9._-]{0,63}$`。
 - 任务/列表记录不包含 Token。归档任务仍是数据集合中的存活文档；永久删除才会删除文档。删除列表是软删除（`deletedAt`），以保留归档任务的列表名。
+- **文档资源 ID 前缀约定**：`doc` 集合内每个文档 ID 必须带能直接区分资源类型的前缀并以一个 `-` 连接唯一后缀，仅凭第一个 `-` 之前的部分即可判断类型，后缀中的 `-` 不参与解析。实际类型 → 前缀对照如下：
+
+  | 类型（代码 `kind`） | ID 前缀 | 示例 |
+  | --- | --- | --- |
+  | `list`（列表） | `list-` | `list-<uuid>` |
+  | `task`（任务） | `task-` | `task-<uuid>` |
+
+  后缀由 `crypto.randomUUID()` 在创建时生成，同类型内唯一且持久化后保持不变（渲染、同步重试、JSON 还原都不重生成）；不得使用无前缀随机串、纯自增序号或裸 UUID。JSON 备份导入会校验类型前缀与后缀格式；标签等内嵌字段不是独立文档资源，不占用 `doc` 前缀。
+
 - Options 页的“数据备份（JSON）”只导出业务数据（`lists`、`tasks`、`settings`），不包含 DataRoost 配置、Token、冲突副本或问题记录；导入替换本地业务数据时，如已配置 DataRoost，会产生相应的本地变更并进入 SDK outbox 同步。
-- 冲突副本由 SDK 以 `<原记录 ID>~conflict~<时间戳>-<随机后缀>` 写入同一 `doc` 集合，不会自动成为正式任务或列表。
+- 冲突副本由 SDK 以 `<原记录 ID>~conflict~<时间戳>-<随机后缀>` 写入同一 `doc` 集合，保留原记录的类型前缀（如 `task-<uuid>~conflict~...`），不会自动成为正式任务或列表。
 
 ## 3. 服务端准备
 

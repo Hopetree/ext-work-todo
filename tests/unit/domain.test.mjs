@@ -20,12 +20,15 @@ import {
   deleteList,
   docToList,
   docToTask,
+  DOC_ID_PREFIXES,
   DomainError,
+  docTypeFromId,
   emptyState,
   filterTasks,
   importConflictAsEntity,
   importDataBackup,
   isConflictRecordId,
+  isValidDocId,
   isDefaultFilters,
   listToDoc,
   normalizeFilters,
@@ -82,6 +85,53 @@ test('defaultDueDate is the Friday of the current Monday–Sunday week', () => {
   assert.equal(defaultDueDate(local(2026, 12, 27)), '2026-12-25') // Sunday
   assert.equal(defaultDueDate(local(2027, 1, 1)), '2027-01-01') // Friday across year boundary
   assert.equal(defaultDueDate(local(2027, 1, 3)), '2027-01-01') // Sunday
+})
+
+test('DataRoost doc resource IDs use stable type prefixes separated by one hyphen', () => {
+  assert.deepEqual(DOC_ID_PREFIXES, { list: 'list-', task: 'task-' })
+  const state = emptyState()
+  const firstList = createList(state, { name: '工作' })
+  const secondList = createList(firstList.state, { name: '生活' })
+  const firstTask = createTask(secondList.state, { title: '任务', listId: firstList.result.listId })
+
+  for (const id of [firstList.result.listId, secondList.result.listId, firstTask.result.taskId]) {
+    assert.match(id, /^(list|task)-[0-9a-f-]{36}$/)
+  }
+  assert.notEqual(firstList.result.listId, secondList.result.listId)
+  assert.equal(docTypeFromId(firstList.result.listId), 'list')
+  assert.equal(docTypeFromId(firstTask.result.taskId), 'task')
+  assert.equal(docTypeFromId('task-1-list-suffix'), 'task')
+  assert.equal(docTypeFromId('list-1-task-suffix'), 'list')
+
+  for (const invalid of [
+    '550e8400-e29b-41d4-a716-446655440000',
+    '42',
+    'list',
+    'list-',
+    'task-',
+    'category-1',
+    'taskish-list-1',
+    '',
+    null,
+  ]) {
+    assert.equal(docTypeFromId(invalid), null)
+    assert.equal(isValidDocId(invalid, 'list'), false)
+    assert.equal(isValidDocId(invalid, 'task'), false)
+  }
+  assert.equal(isValidDocId(firstList.result.listId, 'list'), true)
+  assert.equal(isValidDocId(firstList.result.listId, 'task'), false)
+  assert.equal(isValidDocId('list--leading-hyphen', 'list'), false)
+
+  // Existing IDs stay stable across edits and document projection.
+  const updated = updateTask(firstTask.state, {
+    taskId: firstTask.result.taskId,
+    patch: { title: '改名' },
+  })
+  assert.equal(updated.state.tasks[0].id, firstTask.result.taskId)
+  const doc = taskToDoc(updated.state.tasks[0])
+  assert.equal(doc.id, firstTask.result.taskId)
+  assert.equal(doc.kind, 'task')
+  assert.equal(docTypeFromId(doc.id), doc.kind)
 })
 
 test('lists can be created, renamed, reordered and soft-deleted', () => {
@@ -900,6 +950,26 @@ test('invalid backup files are rejected with clear invalid_backup errors', () =>
   const badList = fixture()
   badList.data.lists[0].name = '   '
   assert.throws(() => parseDataBackup(badList), isBackupError(/列表 list-1/))
+
+  const bareListId = fixture()
+  bareListId.data.lists[0].id = '550e8400-e29b-41d4-a716-446655440000'
+  assert.throws(() => parseDataBackup(bareListId), isBackupError(/列表的 id 无效/))
+
+  const wrongListPrefix = fixture()
+  wrongListPrefix.data.lists[0].id = 'task-1'
+  assert.throws(() => parseDataBackup(wrongListPrefix), isBackupError(/列表的 id 无效/))
+
+  const bareTaskId = fixture()
+  bareTaskId.data.tasks[0].id = '550e8400-e29b-41d4-a716-446655440000'
+  assert.throws(() => parseDataBackup(bareTaskId), isBackupError(/任务的 id 无效/))
+
+  const wrongTaskPrefix = fixture()
+  wrongTaskPrefix.data.tasks[0].id = 'list-2'
+  assert.throws(() => parseDataBackup(wrongTaskPrefix), isBackupError(/任务的 id 无效/))
+
+  const leadingHyphenSuffix = fixture()
+  leadingHyphenSuffix.data.lists[0].id = 'list--bad'
+  assert.throws(() => parseDataBackup(leadingHyphenSuffix), isBackupError(/列表的 id 无效/))
 
   assert.throws(
     () => applyCommand(emptyState(), 'data:import-backup', { backup: { format: 'wrong' } }),

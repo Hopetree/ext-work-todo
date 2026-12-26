@@ -168,6 +168,53 @@ test('replica reconciliation rebuilds entities, conflict inbox, settings and iss
   assert.deepEqual(result.issues.map((item) => item.code).sort(), ['invalid_record', 'unknown_record', 'unknown_setting'])
 })
 
+test('reconciliation infers doc type only from the prefix before the first hyphen', () => {
+  const iso = '2026-12-26T04:00:00.000Z'
+  const listDoc = {
+    schemaVersion: 1,
+    kind: 'list',
+    id: 'list-1-task-extra',
+    name: '列表',
+    order: 1000,
+    createdAt: iso,
+    updatedAt: iso,
+    deletedAt: null,
+  }
+  const taskDoc = {
+    schemaVersion: 1,
+    kind: 'task',
+    id: 'task-1-list-extra',
+    listId: listDoc.id,
+    title: '任务',
+    priority: 'medium',
+    dueDate: '2026-12-26',
+    tags: [],
+    notes: '',
+    progress: 0,
+    completed: false,
+    suspended: false,
+    archived: false,
+    archivedAt: null,
+    order: 0,
+    createdAt: iso,
+    updatedAt: iso,
+  }
+  const result = reconcileReplica({
+    docs: [
+      { id: listDoc.id, payload: listDoc, updated_at: iso },
+      { id: taskDoc.id, payload: taskDoc, updated_at: iso },
+      { id: 'taskish-list-1', payload: taskDoc, updated_at: iso },
+    ],
+    kvEntries: {},
+    now: '2026-12-26T05:00:00.000Z',
+  })
+  assert.equal(result.lists.length, 1)
+  assert.equal(result.lists[0].id, listDoc.id)
+  assert.equal(result.tasks.length, 1)
+  assert.equal(result.tasks[0].id, taskDoc.id)
+  assert.deepEqual(result.issues.map((item) => item.code), ['unknown_record'])
+})
+
 test('orphan tasks are preserved with an issue, and invalid conflict payloads are marked not valid', () => {
   const c = ctx()
   let state = emptyState()

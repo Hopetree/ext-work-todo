@@ -5,6 +5,7 @@ import {
   conflictKind,
   docToList,
   docToTask,
+  docTypeFromId,
   emptyState,
   isConflictRecordId,
   normalizeSettingsEntries,
@@ -153,6 +154,8 @@ export function reconcileReplica({ docs, kvEntries, now }) {
   const conflicts = []
   const issues = []
 
+  // Document type is determined only by the prefix before the first hyphen.
+
   for (const raw of asArray(docs)) {
     const id = raw?.id
     const payload = raw?.payload
@@ -173,13 +176,14 @@ export function reconcileReplica({ docs, kvEntries, now }) {
       })
       continue
     }
-    if (id.startsWith('list-')) {
+    const docType = docTypeFromId(id)
+    if (docType === 'list') {
       const list = docToList(payload, id)
       if (list) lists.push(list)
       else issues.push(issue('invalid_record', '列表记录格式无效，已保留在同步集合中但未导入', { id, at: now }))
       continue
     }
-    if (id.startsWith('task-')) {
+    if (docType === 'task') {
       const task = docToTask(payload, id)
       if (task) tasks.push(task)
       else issues.push(issue('invalid_record', '任务记录格式无效，已保留在同步集合中但未导入', { id, at: now }))

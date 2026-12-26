@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [1.0.16] - 2026-12-27
+
+### Docs & Hardening
+
+- 明确 DataRoost `doc` 集合资源 ID 约定为 `<类型前缀>-<唯一后缀>`，并在 `README.md`、`docs/dataroost.md` 与 `src/domain.js` 注释中补充类型 → 前缀对照表：`list` → `list-`、`task` → `task-`。
+- 新增 `docTypeFromId` / `isValidDocId`：从 ID 反推类型时只解析第一个 `-` 之前的前缀；`src/sync-core.js` 的记录分类与冲突类型识别统一改用该解析。
+- JSON 备份导入收紧文档 ID 校验：必须为 `list-<后缀>` 或 `task-<后缀>`，后缀以字母或数字开头、同类型内唯一；拒绝裸 UUID、无前缀随机串与错误类型前缀；新增相应单元测试。
+
 ## [1.0.15] - 2026-12-27
 
 ### Changed
