@@ -86,6 +86,35 @@ test('loads unpacked, manages lists, creates tasks with defaults, archives on li
   expect(harness.errors).toEqual([])
 })
 
+test('four task cards fit fully inside the 600px popup viewport without scrolling', async () => {
+  harness = await ExtensionHarness.launch()
+  const page = await harness.openPopup()
+  for (const title of ['三个环境的agent安装', '生产环境香港新代理部署', '第三条信息', '第四条信息']) {
+    await addTask(page, title)
+  }
+  await expect(page.locator('.task-card')).toHaveCount(4)
+  const layout = await page.evaluate(() => {
+    const view = document.querySelector('#view-tasks')
+    const cards = [...document.querySelectorAll('.task-card')]
+    const last = cards.at(-1).getBoundingClientRect()
+    const viewRect = view.getBoundingClientRect()
+    return {
+      viewportHeight: window.innerHeight,
+      bodyHeight: Math.round(document.body.getBoundingClientRect().height),
+      viewClientHeight: view.clientHeight,
+      viewScrollHeight: view.scrollHeight,
+      lastCardBottom: Math.round(last.bottom),
+      viewBottom: Math.round(viewRect.bottom),
+    }
+  })
+  expect(layout.viewportHeight).toBe(600)
+  expect(layout.bodyHeight).toBe(600)
+  expect(layout.viewScrollHeight).toBeLessThanOrEqual(layout.viewClientHeight + 1)
+  expect(layout.lastCardBottom).toBeLessThanOrEqual(layout.viewBottom - 8)
+  await expect(page.locator('.task-card').last()).toBeInViewport({ ratio: 1 })
+  expect(harness.errors).toEqual([])
+})
+
 test('edits tasks, couples progress and completion, suspends, and persists manual drag order', async () => {
   harness = await ExtensionHarness.launch()
   const page = await harness.openPopup()
