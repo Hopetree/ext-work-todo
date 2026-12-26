@@ -7,6 +7,8 @@
 - **DataRoost 同步**：同步逻辑、`chrome.alarms` 与 SDK 客户端全部位于后台 Service Worker；Popup 与 Options 只通过 `chrome.runtime.sendMessage` 与后台通信。
 - **开源**：MIT License。
 
+![ext-work-todo Popup](docs/screenshots/popup.png)
+
 ## 功能
 
 - **列表管理**：创建、切换、重命名、删除多个列表；删除列表时，其下任务自动归档而不是永久删除；列表可拖拽排序（聚焦把手后也可用 `Alt + ↑/↓`），顺序自动保存。
@@ -64,6 +66,8 @@
 ## DataRoost 配置摘要
 
 完整步骤、集合模式、冲突语义与验证清单见 [docs/dataroost.md](docs/dataroost.md)。
+
+![ext-work-todo Options](docs/screenshots/options.png)
 
 1. 在 DataRoost 管理台创建（或确认已存在）两个专用集合：
    - `ext-work-todo.data`（`doc` 模式）：列表与任务文档；
