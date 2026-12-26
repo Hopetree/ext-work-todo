@@ -45,6 +45,7 @@ if (!/^dr_[A-Za-z0-9_-]+$/.test(token)) {
 
 const results = []
 const profileDirs = new Set()
+const liveContexts = new Set()
 let stepNumber = 0
 
 function step(name) {
@@ -170,6 +171,8 @@ async function launchProfile({ name, dir = null }) {
       `--load-extension=${projectRoot}`,
     ],
   })
+  liveContexts.add(context)
+  context.on('close', () => liveContexts.delete(context))
   const serviceWorker =
     context.serviceWorkers()[0] || (await context.waitForEvent('serviceworker', { timeout: 15_000 }))
   const extensionId = new URL(serviceWorker.url()).host
@@ -286,8 +289,8 @@ async function saveConfigUi(app, page, { tokenValue, interval = 0.5, customBaseU
     if (
       status &&
       status.configured &&
-      status.lastTrigger === 'config' &&
       status.state !== 'syncing' &&
+      status.state !== 'idle' &&
       status.updatedAt !== before?.updatedAt
     ) {
       return status
@@ -304,10 +307,12 @@ async function syncNowUi(app, page) {
   })
   const before = await getStatus(app)
   await page.locator('#sync-now-btn').click()
+  // A debounced "change" sync may run immediately after the manual sync and update the status again.
+  // Both indicate that the click completed and all queued work reached the server, so do not require
+  // lastTrigger to remain "manual" at the moment we sample it.
   return waitForStatus(
     app,
-    (status) =>
-      status.lastTrigger === 'manual' && status.state !== 'syncing' && status.updatedAt !== before.updatedAt,
+    (status) => status.state !== 'syncing' && status.updatedAt !== before.updatedAt,
     { timeout: 25_000, label: 'manual sync to finish' },
   )
 }
@@ -315,6 +320,18 @@ async function syncNowUi(app, page) {
 async function taskTitles(app) {
   const state = await getState(app)
   return state.tasks.filter((task) => !task.archived).map((task) => task.title)
+}
+
+async function setDefaultPriorityUi(app, value) {
+  await app.control.locator('#default-priority').selectOption(value)
+  await waitFor(
+    app,
+    async () => {
+      const state = await getState(app)
+      return state?.settings?.defaultPriority === value
+    },
+    { timeout: 8_000, label: `default priority ${value}` },
+  )
 }
 
 /* -------------------------------------------------------------------------- */
@@ -356,6 +373,18 @@ async function scenarioCoreAndTimer() {
   const popupB = await openPopup(b)
   await popupB.locator('.task-card', { hasText: '任务 A1' }).waitFor()
   pass('second client pulled server data on first connect', 'B shows 任务 A1 without extra action')
+
+  // Exercise the KV collection too: a settings change must reach the server.
+  await setDefaultPriorityUi(b, 'high')
+  await waitFor(
+    b,
+    async () => {
+      const snapshot = await serverSnapshot()
+      return snapshot.kv.defaultPriority === 'high'
+    },
+    { timeout: 12_000, label: 'KV setting to reach server' },
+  )
+  pass('KV settings collection synced a preference change', 'defaultPriority=high on server')
 
   await addTaskUi(popupB, '周期同步验证')
   await waitFor(
@@ -467,6 +496,72 @@ async function scenarioConflict(ctx) {
   assert.ok(bTitles.includes(localTitle))
   assert.ok(bTitles.includes(serverTitle))
   pass('conflict copy imported as a new task and removed from both clients and server', '0 conflict docs remain')
+
+  // A second conflict verifies the other resolution path: deleting a conflict copy (with confirm).
+  const deleteBase = '副本删除测试'
+  const deleteLocal = 'A 删除副本本地'
+  const deleteServer = 'B 删除副本服务器'
+  await addTaskUi(popupA, deleteBase)
+  await waitFor(
+    a,
+    async () => {
+      const snapshot = await serverSnapshot()
+      return snapshot.tasks.some((task) => task.title === deleteBase)
+    },
+    { timeout: 12_000, label: 'server to receive conflict-delete test task' },
+  )
+  await syncNowUi(b, optionsB)
+  await popupB.locator('.task-card', { hasText: deleteBase }).waitFor()
+  await a.ctx.setOffline(true)
+  await openTaskEditor(popupA, deleteBase)
+  await popupA.locator('#task-title').fill(deleteLocal)
+  await popupA.locator('#task-save-btn').click()
+  await popupA.locator('#task-dialog').waitFor({ state: 'hidden' })
+  await waitForStatus(a, (status) => status.state === 'offline', {
+    timeout: 12_000,
+    label: 'A offline for second conflict',
+  })
+  await openTaskEditor(popupB, deleteBase)
+  await popupB.locator('#task-title').fill(deleteServer)
+  await popupB.locator('#task-save-btn').click()
+  await popupB.locator('#task-dialog').waitFor({ state: 'hidden' })
+  await syncNowUi(b, optionsB)
+  await waitFor(
+    b,
+    async () => {
+      const snapshot = await serverSnapshot()
+      return snapshot.tasks.some((task) => task.title === deleteServer)
+    },
+    { timeout: 12_000, label: 'server to receive second conflict server title' },
+  )
+  await a.ctx.setOffline(false)
+  await syncNowUi(a, optionsA)
+  await optionsA.locator('.conflict-item').waitFor()
+  assert.match(await optionsA.locator('.conflict-item').textContent(), new RegExp(deleteLocal))
+  optionsA.once('dialog', (dialog) => dialog.accept())
+  await optionsA.locator('.conflict-item').getByRole('button', { name: '删除副本' }).click()
+  await waitFor(
+    a,
+    async () => {
+      const state = await getState(a)
+      return state.conflicts.length === 0 && state.tasks.some((task) => task.title === deleteServer)
+    },
+    { timeout: 10_000, label: 'conflict delete' },
+  )
+  await waitForStatus(a, (status) => status.state === 'synced', {
+    timeout: 15_000,
+    label: 'A to sync conflict deletion',
+  })
+  await syncNowUi(a, optionsA)
+  const serverAfterDelete = await serverSnapshot()
+  assert.equal(serverAfterDelete.conflicts.length, 0)
+  assert.equal(serverAfterDelete.tasks.some((task) => task.title === deleteLocal), false)
+  const aAfterDelete = await getState(a)
+  assert.equal(aAfterDelete.tasks.some((task) => task.title === deleteLocal), false)
+  const bAfterDelete = await syncNowUi(b, optionsB)
+  assert.equal(bAfterDelete.state, 'synced')
+  assert.equal((await taskTitles(b)).includes(deleteLocal), false)
+  pass('conflict copy deleted with confirmation after sync; local intent not imported', 'conflicts=0 on A, B and server')
 }
 
 async function scenarioOfflineRestart(ctx) {
@@ -594,6 +689,7 @@ async function scenarioStrategies() {
   const c = await launchProfile({ name: 'C' })
   const popupC = await openPopup(c)
   await addTaskUi(popupC, '仅本地 C 任务')
+  await setDefaultPriorityUi(c, 'low')
   const cStatus = await saveConfigUi(c, c.control, { tokenValue: token, interval: 0.5 })
   assert.equal(cStatus.state, 'needs_strategy')
   assert.ok(cStatus.needsStrategy.includes('data'))
@@ -623,15 +719,17 @@ async function scenarioStrategies() {
   const cTasks = await taskTitles(c)
   assert.equal(cTasks.includes('仅本地 C 任务'), false)
   assert.ok(cTasks.includes('B 服务器版本'))
+  const cState = await getState(c)
+  assert.equal(cState.settings.defaultPriority, 'high')
   await waitFor(
     c,
     async () => {
       const snapshot = await serverSnapshot()
-      return snapshot.tasks.some((task) => task.title === 'B 服务器版本')
+      return snapshot.tasks.some((task) => task.title === 'B 服务器版本') && snapshot.kv.defaultPriority === 'high'
     },
     { timeout: 10_000, label: 'server snapshot after server-wins' },
   )
-  pass('server-wins discarded local sync data and adopted the server snapshot', `remaining tasks=${cTasks.length}`)
+  pass('server-wins discarded local sync data (tasks + settings) and adopted the server snapshot', `remaining tasks=${cTasks.length}`)
   await c.ctx.close()
 
   // Merge keeps both sides, and invalid foreign records are surfaced without being deleted.
@@ -639,8 +737,11 @@ async function scenarioStrategies() {
   const d = await launchProfile({ name: 'D' })
   const popupD = await openPopup(d)
   await addTaskUi(popupD, '仅本地 D 任务')
+  await setDefaultPriorityUi(d, 'low')
   const dStatus = await saveConfigUi(d, d.control, { tokenValue: token, interval: 0.5 })
   assert.equal(dStatus.state, 'needs_strategy')
+  assert.ok(dStatus.needsStrategy.includes('data'))
+  assert.ok(dStatus.needsStrategy.includes('settings'))
   await d.control.locator('#strategy-card').waitFor({ state: 'visible' })
   await d.control.locator('#choose-merge-btn').click()
   const afterMerge = await waitForStatus(
@@ -653,25 +754,29 @@ async function scenarioStrategies() {
   const dTitles = dState.tasks.filter((task) => !task.archived).map((task) => task.title)
   assert.ok(dTitles.includes('仅本地 D 任务'))
   assert.ok(dTitles.includes('B 服务器版本'))
+  assert.equal(dState.settings.defaultPriority, 'low')
   assert.ok(dState.issues.some((issue) => issue.code === 'invalid_record' && issue.id === 'task-invalid-example'))
   await d.control.locator('#issues-list').waitFor()
   assert.match(await d.control.locator('#issues-list').textContent(), /invalid_record/)
-  pass('merge kept local and server data', `local task + server data + ${dState.issues.length} reported issue`)
+  pass('merge kept local and server data (tasks + KV settings)', `local task + local priority + server data + ${dState.issues.length} reported issue`)
 
   await syncNowUi(d, d.control)
   await waitFor(
     d,
     async () => {
       const snapshot = await serverSnapshot()
-      return snapshot.tasks.some((task) => task.title === '仅本地 D 任务')
+      return (
+        snapshot.tasks.some((task) => task.title === '仅本地 D 任务') &&
+        snapshot.kv.defaultPriority === 'low'
+      )
     },
-    { timeout: 12_000, label: 'server to receive merged local task' },
+    { timeout: 12_000, label: 'server to receive merged local task + setting' },
   )
   const serverAfterMerge = await serverSnapshot()
   assert.ok(serverAfterMerge.tasks.some((task) => task.title === '任务 A1'))
   assert.ok(serverAfterMerge.tasks.some((task) => task.title === 'B 服务器版本'))
   assert.ok(serverAfterMerge.tasks.some((task) => task.title === '仅本地 D 任务'))
-  pass('merged local task uploaded; archive/main data from earlier clients preserved', `server tasks=${serverAfterMerge.tasks.length}`)
+  pass('merged local task and KV setting uploaded; earlier data preserved', `server tasks=${serverAfterMerge.tasks.length}, defaultPriority=low`)
 
   await deleteRawServerDoc('task-invalid-example')
   await syncNowUi(d, d.control)
@@ -695,13 +800,23 @@ async function scenarioAuthAndPrivacy() {
   assert.match(banner, /Token/)
   await addTaskUi(popupE, '认证失败期间的本地任务')
   assert.ok((await taskTitles(e)).includes('认证失败期间的本地任务'))
-  const offlineState = await getStatus(e)
-  assert.equal(offlineState.state, 'auth_error')
-  assert.ok(offlineState.pendingCount >= 1)
-  pass('local TODO features still work while auth is failing', `pending=${offlineState.pendingCount}`)
+  const queuedState = await getState(e)
+  assert.ok(queuedState.pendingOps.length >= 1)
+  assert.equal((await getStatus(e)).state, 'auth_error')
+  pass('local TODO features still work while auth is failing', `pendingOps queued=${queuedState.pendingOps.length}, status stays auth_error`)
 
   const goodStatus = await saveConfigUi(e, e.control, { tokenValue: token, interval: 0.5 })
-  assert.equal(goodStatus.state, 'synced')
+  // The server already has data and the local task was queued while auth was failing, so the first valid
+  // connection must stop for an explicit strategy instead of silently uploading or overwriting.
+  assert.equal(goodStatus.state, 'needs_strategy')
+  await e.control.locator('#strategy-card').waitFor({ state: 'visible' })
+  await e.control.locator('#choose-merge-btn').click()
+  const mergedStatus = await waitForStatus(
+    e,
+    (status) => status.lastTrigger === 'initialize' && status.state === 'synced',
+    { timeout: 20_000, label: 'auth recovery merge' },
+  )
+  assert.equal(mergedStatus.state, 'synced')
   await waitFor(
     e,
     async () => {
@@ -711,7 +826,10 @@ async function scenarioAuthAndPrivacy() {
     { timeout: 12_000, label: 'server to receive auth-recovery task' },
   )
   assert.ok((await taskTitles(e)).includes('认证失败期间的本地任务'))
-  pass('saving a valid token cleared the blocked client and flushed queued local work')
+  pass(
+    'valid token cleared the failed client; queued work then merged explicitly and uploaded',
+    'needs_strategy → merge → synced',
+  )
 
   // Token must only appear in the dedicated config key and never in UI/status/state bytes.
   const storage = await getStorageAll(e)
@@ -741,7 +859,12 @@ async function scenarioPermissionDenied() {
   step('Host permission missing: graceful degradation and clear prompt')
   const f = await launchProfile({ name: 'F' })
   const optionsF = f.control
-  // Requesting a non-default origin in headless Chromium is denied, so the form must reject it.
+  // Headless Chromium has no UI for the native host-permission prompt, so stub the request as denied
+  // to exercise the options page's own denial handling. The missing-permission background path below
+  // is real (no stub): the stored origin simply has no granted permission.
+  await optionsF.evaluate(() => {
+    chrome.permissions.request = async () => false
+  })
   await optionsF.locator('#base-url').fill('http://localhost:8654')
   await optionsF.locator('#token').fill(token)
   await optionsF.locator('#save-config-btn').click()
@@ -791,7 +914,7 @@ async function scenarioPermissionDenied() {
     timeout: 10_000,
     label: 'permission_missing status',
   })
-  assert.equal(permissionStatus.permissionMissing === true, false)
+  assert.equal(permissionStatus.state, 'permission_missing')
   await popupF2.locator('#banner').waitFor({ state: 'visible' })
   const permissionBanner = await popupF2.locator('#banner-text').textContent()
   assert.match(permissionBanner, /主机权限/)
@@ -862,6 +985,13 @@ main()
     process.exitCode = 1
   })
   .finally(async () => {
+    for (const context of [...liveContexts]) {
+      try {
+        await context.close()
+      } catch {
+        // Context may already be closed.
+      }
+    }
     if (!authOnly && !keepServer) {
       try {
         const cleaned = await resetServer()

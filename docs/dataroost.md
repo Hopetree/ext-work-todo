@@ -113,7 +113,7 @@ unconfigured → idle → syncing → synced
 | 3. 本地写入并出现在服务端 | A 新增任务后直接通过独立 SDK 客户端读取服务端记录校验；后续多步同样校验。 |
 | 4. 断网修改、恢复后补齐 | A `context.setOffline(true)` 后新增/修改任务，状态 `offline`、服务端无变化；关闭整个浏览器后重新打开同一 profile，恢复在线并同步，任务到达服务端。 |
 | 5. 等待一个周期确认定时触发 | A 与 B 均设为 30 秒；B 新增任务后不在 A 点击任何按钮，等待 `timerSyncCount ≥ 1` 且任务自动出现（测试超时 70 秒）。 |
-| 6. 另一端修改、冲突副本处理 | A 离线改标题、B 在线改同一任务并同步；A 恢复同步后原记录为 B 版本，生成冲突副本；设置页显示副本名称，点击“导入为新任务”后两端与服务端均有新任务且副本被删除。 |
+| 6. 另一端修改、冲突副本处理 | A 离线改标题、B 在线改同一任务并同步；A 恢复同步后原记录为 B 版本，生成冲突副本；设置页显示副本名称，点击“导入为新任务”后两端与服务端均有新任务且副本被删除。随后重复一次冲突并点击“删除副本”：确认后两端的冲突副本均消失，本地版本不会被导入。 |
 | 7. Token 吊销/轮换提示 | 先用无效 Token 自动验证 `auth_error`、提示与恢复；测试结束后由 Token 管理员在管理台吊销测试 Token，再执行 `node tests/sync/run.mjs --auth-only` 验证真实吊销。 |
 | 8. Service Worker 无异常、存储无泄漏 | 页面错误捕获为 0；`tests/sync/run.mjs` 扫描 `chrome.storage.local` 全部键，断言 Token 只出现在 `ext-work-todo:dataroost:config`，且在状态、业务状态、Options/Popup DOM 中不存在。 |
 
