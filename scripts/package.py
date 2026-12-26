@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Build the release ZIP for the unpacked browser extension.
+"""Build the release ZIP and a versionless unpacked directory.
 
 The manifest is the single source of truth for project name and version.
-The archive is deterministic and keeps manifest.json at its root so users can
-unzip it and load the extracted directory directly in "Load unpacked".
+Outputs under dist/:
+  - <name>-v<version>.zip : deterministic archive with manifest.json at its root
+  - <name>/               : freshly rebuilt unpacked directory ready for
+                            "Load unpacked" (no version in the directory name)
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 import sys
 import zipfile
 from pathlib import Path
@@ -99,6 +102,35 @@ def verify_zip(output: Path, expected_version: str) -> list[str]:
         return names
 
 
+def build_unpacked(files: list[Path], output_dir: Path) -> list[str]:
+    """Recreate the unpacked extension directory from scratch so stale files never linger."""
+    if output_dir.exists():
+        shutil.rmtree(output_dir)
+    output_dir.mkdir(parents=True)
+    entries: list[str] = []
+    for path in files:
+        relative = path.relative_to(ROOT)
+        destination = output_dir / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(path.read_bytes())
+        entries.append(relative.as_posix())
+    return sorted(entries)
+
+
+def verify_unpacked(output_dir: Path, expected_version: str, expected_entries: list[str]) -> None:
+    manifest_path = output_dir / "manifest.json"
+    if not manifest_path.is_file():
+        fail("unpacked directory is missing manifest.json at its root")
+    actual = sorted(
+        path.relative_to(output_dir).as_posix() for path in output_dir.rglob("*") if path.is_file()
+    )
+    if actual != sorted(expected_entries):
+        fail("unpacked directory contents do not match the ZIP contents")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("version") != expected_version:
+        fail("manifest version inside the unpacked directory does not match")
+
+
 def main() -> None:
     manifest_path = ROOT / "manifest.json"
     try:
@@ -108,21 +140,28 @@ def main() -> None:
 
     name = manifest.get("name", "")
     version = manifest.get("version", "")
-    if name != ROOT.name:
+    if name != ROOT.name or Path(name).name != name or name in {".", ".."}:
         fail(f"manifest name ({name!r}) must equal project directory name ({ROOT.name!r})")
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         fail(f"manifest version must be semver, got {version!r}")
 
     files = collect_files()
     output = DIST / f"{name}-v{version}.zip"
+    unpacked = DIST / name
     digest = build_zip(files, output)
     entries = verify_zip(output, version)
+    unpacked_entries = build_unpacked(files, unpacked)
+    verify_unpacked(unpacked, version, entries)
 
     size_kb = output.stat().st_size / 1024
     print(f"Built {output.relative_to(ROOT)} ({size_kb:.1f} KiB, {len(entries)} files)")
+    print(
+        f"Built {unpacked.relative_to(ROOT)}/ "
+        f"(unpacked v{version}, {len(unpacked_entries)} files, refreshed from scratch)"
+    )
     print(f"SHA-256 {digest}")
-    print("Archive entries:")
-    for entry in entries:
+    print("Unpacked directory entries:")
+    for entry in unpacked_entries:
         print(f"  {entry}")
 
 

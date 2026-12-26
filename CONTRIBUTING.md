@@ -14,7 +14,7 @@ npm ci
 npx playwright install chromium
 npm run verify       # lint + unit + validate
 npm run test:e2e     # 真实扩展端到端测试
-npm run package      # dist/ext-work-todo-v<version>.zip
+npm run package      # dist/ext-work-todo-v<version>.zip + dist/ext-work-todo/（每次清空重建）
 ```
 
 如果 Playwright 官方 CDN 下载缓慢，可以设置镜像后再安装浏览器，例如：
@@ -65,7 +65,7 @@ npm run package
 ## 发布流程（维护者）
 
 1. 更新 `manifest.json` 的 `version` 与 `CHANGELOG.md`。
-2. 本地运行 `npm run verify`、`npm run test:e2e`、`npm run package`，确认 `dist/ext-work-todo-v<version>.zip` 根目录存在 `manifest.json`。
+2. 本地运行 `npm run verify`、`npm run test:e2e`、`npm run package`，确认 `dist/ext-work-todo-v<version>.zip` 根目录存在 `manifest.json`，且无版本号解压目录 `dist/ext-work-todo/` 已刷新并与 ZIP 内容一致。
 3. 提交并打带注释 tag：`git tag -a v<version> -m "v<version>"`，推送提交与 tag。
 4. GitHub Actions 会重新运行校验与测试、打包并上传 artifact；`v*` tag 还会校验 tag 与 manifest 版本一致，创建 Release 并附上 ZIP。
 

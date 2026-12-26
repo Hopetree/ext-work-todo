@@ -71,14 +71,14 @@ jobs:
           retention-days: 7
 
   package:
-    name: Build extension ZIP
+    name: Build extension ZIP and unpacked directory
     needs: [verify, e2e]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build release ZIP from manifest version
+      - name: Build release ZIP and unpacked directory from manifest version
         run: python3 scripts/package.py
 
       - name: Upload extension package artifact
@@ -86,6 +86,13 @@ jobs:
         with:
           name: ext-work-todo-package
           path: dist/*.zip
+          if-no-files-found: error
+
+      - name: Upload unpacked extension artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ext-work-todo-unpacked
+          path: dist/ext-work-todo/
           if-no-files-found: error
 
   release:

@@ -39,6 +39,14 @@
 1. 克隆仓库。
 2. 在 `chrome://extensions` 中选择“加载已解压的扩展程序”，选中仓库根目录。
 
+### 加载最新构建目录（无版本号）
+
+```bash
+npm run package
+```
+
+`dist/ext-work-todo/` 是**当前版本的无版本号解压目录**，每次 `npm run package` 都会先清空再按运行时白名单重新生成，同时生成带版本的 `dist/ext-work-todo-v<version>.zip`。在 `chrome://extensions` 中直接选择 `dist/ext-work-todo` 即可加载；每次重新构建后在该扩展卡片上点击“重新加载”即可获得最新产物。
+
 ## 使用说明
 
 - 首次没有列表时，直接在上方输入标题回车会自动创建“收件箱”；也可以先在左侧新建列表。
@@ -107,7 +115,7 @@ npm run lint          # ESLint
 npm run test:unit     # node:test 纯函数测试
 npm run test:e2e      # Playwright 加载真实扩展的端到端测试
 npm run validate      # 权限/CSP/密钥/SDK 固定校验等静态检查
-npm run package       # 生成 dist/ext-work-todo-v<version>.zip
+npm run package       # 生成 dist/ext-work-todo-v<version>.zip 与无版本号解压目录 dist/ext-work-todo/
 npm run verify        # lint + unit + validate
 ```
 
@@ -121,7 +129,7 @@ DR_TOKEN_FILE=/absolute/path/to/revoked.token node tests/sync/run.mjs --auth-onl
 
 `tests/sync/run.mjs` 会清空 Token 允许的两个**测试集合**中的记录，切勿指向包含真实数据的集合。它验证真实的推送/拉取、30 秒周期 alarm、离线修改与浏览器重启恢复、冲突副本导入、`resync_required`、`strategy_required` 的两种策略、无效 Token 与权限缺失降级，以及 Token 不泄漏到其他存储键或页面。
 
-CI（`.github/workflows/ci.yml`）在 `push` / `pull_request` 上运行静态校验、单元测试、E2E，并打包上传 artifact；推送 `v*` tag 时校验 tag 与 `manifest.json` 版本一致，然后创建 GitHub Release 并上传 ZIP。同步测试需要真实 DataRoost，不在 CI 中运行。
+CI（`.github/workflows/ci.yml`）在 `push` / `pull_request` 上运行静态校验、单元测试、E2E，并打包上传带版本 ZIP artifact 与无版本号解压目录 artifact `ext-work-todo-unpacked`；推送 `v*` tag 时校验 tag 与 `manifest.json` 版本一致，然后创建 GitHub Release 并上传 ZIP。同步测试需要真实 DataRoost，不在 CI 中运行。
 
 ## 设计说明
 
