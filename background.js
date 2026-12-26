@@ -7,7 +7,6 @@ import {
   taskToDoc,
 } from './src/domain.js'
 import {
-  ALLOWED_INTERVALS,
   STORAGE_KEYS,
   configFingerprint,
   hostPermissionPattern,
@@ -434,7 +433,7 @@ function currentDocPayload(state, id) {
   return null
 }
 
-async function flushPendingOps(config, sdk) {
+async function flushPendingOps(sdk) {
   let state = await readState()
   let guard = 0
   while (state.pendingOps.length > 0) {
@@ -459,7 +458,6 @@ async function flushPendingOps(config, sdk) {
     state = { ...state, pendingOps: removePendingOp(state, op) }
     await writeState(state)
   }
-  void config
 }
 
 async function initializeIfNeeded(sdk, strategy) {
@@ -595,7 +593,7 @@ async function performSync(trigger, options = {}) {
     try {
       sdk = await getSdk(config)
       sdk.events.length = 0
-      await flushPendingOps(config, sdk)
+      await flushPendingOps(sdk)
 
       const init = await initializeIfNeeded(sdk, strategy)
       if (init.needsStrategy.length > 0) {
@@ -698,7 +696,7 @@ function requireCommand(type) {
 async function handleCommand(type, payload) {
   requireCommand(type)
   return enqueue(async () => {
-    const previous = await readState()
+    const [previous, config] = await Promise.all([readState(), readConfig()])
     const now = nowIso()
     let outcome
     try {
@@ -710,7 +708,8 @@ async function handleCommand(type, payload) {
     const nextCore = outcome.state
     const next = {
       ...nextCore,
-      pendingOps: applyBusinessDiff(previous, nextCore, now),
+      // Without a DataRoost target there is nothing to project; a later config save seeds everything.
+      pendingOps: isConfigured(config) ? applyBusinessDiff(previous, nextCore, now) : [],
     }
     await writeState(next)
     scheduleAutoSync()
@@ -842,8 +841,8 @@ async function initializeWithStrategy(strategy) {
   }
   const config = await readConfig()
   if (!isConfigured(config)) throw codeError('config_missing', '尚未配置 DataRoost 客户端')
-  await performSync('initialize', { manual: true, skipGuard: true, strategy })
-  return broadcastCurrent()
+  const snapshot = await performSync('initialize', { manual: true, skipGuard: true, strategy })
+  return snapshot || broadcastCurrent()
 }
 
 /* -------------------------------------------------------------------------- */
@@ -952,11 +951,3 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 })
 
 void ensureBootState().catch(() => undefined)
-
-export const __testing = {
-  MSG,
-  ALARM_PERIODIC,
-  ALLOWED_INTERVALS,
-  classifyCode,
-  redact,
-}
