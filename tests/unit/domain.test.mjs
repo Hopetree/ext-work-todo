@@ -25,6 +25,7 @@ import {
   normalizeSettingsEntries,
   normalizeTags,
   originalIdFromConflict,
+  progressBand,
   renameList,
   reorderLists,
   reorderTasks,
@@ -235,6 +236,21 @@ test('progress and completion stay in sync in both directions', () => {
     () => setTaskProgress(state, { taskId, progress: 10.5 }, ctx),
     (error) => error.code === 'invalid_progress',
   )
+})
+
+test('progress color bands cover zero, low, mid, high and done ranges', () => {
+  assert.equal(progressBand(0), 'zero')
+  assert.equal(progressBand(-5), 'zero')
+  assert.equal(progressBand('abc'), 'zero')
+  assert.equal(progressBand(1), 'low')
+  assert.equal(progressBand(30), 'low')
+  assert.equal(progressBand(31), 'mid')
+  assert.equal(progressBand(70), 'mid')
+  assert.equal(progressBand(71), 'high')
+  assert.equal(progressBand(99), 'high')
+  assert.equal(progressBand(100), 'done')
+  assert.equal(progressBand(120), 'done')
+  assert.equal(progressBand('65'), 'mid')
 })
 
 test('default task comparator follows completion, suspension, manual order, priority, then updatedAt', () => {

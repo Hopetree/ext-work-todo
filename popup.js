@@ -2,6 +2,7 @@ import {
   DEFAULT_FILTERS,
   LIMITS,
   PRIORITY_LABELS,
+  PROGRESS_BAND_LABELS,
   activeLists,
   allTags,
   countActiveFilters,
@@ -12,6 +13,7 @@ import {
   matchesFilters,
   normalizeFilters,
   normalizeTags,
+  progressBand,
   sortedListTasks,
 } from './src/domain.js'
 import {
@@ -115,6 +117,7 @@ let editingTaskId = null
 let dragTask = null
 let dragListId = null
 let pendingFocusTaskHandle = null
+let pendingFocusProgressTaskId = null
 let pendingFocusListHandle = null
 let pendingFocusTagKey = null
 
@@ -398,11 +401,20 @@ function renderSidebar() {
     elements.listTree.appendChild(item)
   }
   if (pendingFocusListHandle) {
+    const focusId = pendingFocusListHandle
     const target = elements.listTree.querySelector(
-      `.list-item[data-list-id="${CSS.escape(pendingFocusListHandle)}"] .drag-handle`,
+      `.list-item[data-list-id="${CSS.escape(focusId)}"] .drag-handle`,
     )
-    pendingFocusListHandle = null
-    target?.focus()
+    if (target) {
+      target.focus()
+      // The background broadcasts a snapshot before replying; keep the token
+      // through that second render and only clear it on the next frame.
+      requestAnimationFrame(() => {
+        if (pendingFocusListHandle === focusId) pendingFocusListHandle = null
+      })
+    } else {
+      pendingFocusListHandle = null
+    }
   }
 }
 
@@ -574,27 +586,84 @@ function taskMeta(task, { archivedView = false } = {}) {
   return h('div', { class: 'task-meta' }, ...meta)
 }
 
-function progressBar(task, { clickable = true } = {}) {
-  const control = clickable
-    ? h('button', {
-        class: 'progress-value',
-        type: 'button',
-        text: `${task.progress}%`,
-        title: '编辑进度',
-        'aria-label': `编辑任务进度，当前 ${task.progress}%`,
-        on: { click: () => openTaskDialog(task.id) },
-      })
-    : h('span', { class: 'progress-value', text: `${task.progress}%` })
-  return h(
-    'div',
-    { class: 'progress-line' },
-    h(
+function clampProgressValue(value) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return 0
+  return Math.max(0, Math.min(100, Math.round(number)))
+}
+
+function updateInlineProgressVisual(slider, valueEl, value) {
+  const progress = clampProgressValue(value)
+  const band = progressBand(progress)
+  slider.dataset.band = band
+  slider.style.setProperty('--progress', `${progress}%`)
+  slider.setAttribute('aria-valuetext', `${progress}%（${PROGRESS_BAND_LABELS[band]}）`)
+  valueEl.textContent = `${progress}%`
+  valueEl.dataset.band = band
+}
+
+function progressBar(task, { editable = false, clickableValue = false } = {}) {
+  const progress = clampProgressValue(task.progress)
+  const band = progressBand(progress)
+  const valueProps = {
+    class: 'progress-value',
+    dataset: { band, progressValueFor: task.id },
+    text: `${progress}%`,
+  }
+  if (clickableValue) {
+    valueProps.type = 'button'
+    valueProps.title = '精确编辑进度'
+    valueProps['aria-label'] = `打开编辑对话框修改「${task.title}」的进度，当前 ${progress}%`
+    valueProps.on = { click: () => openTaskDialog(task.id) }
+  }
+  const valueEl = h(clickableValue ? 'button' : 'span', valueProps)
+
+  if (!editable) {
+    return h(
       'div',
-      { class: 'progress-track', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(task.progress), 'aria-label': '任务进度' },
-      h('div', { class: 'progress-fill', style: `width: ${Math.max(0, Math.min(100, task.progress))}%` }),
-    ),
-    control,
-  )
+      { class: 'progress-line' },
+      h(
+        'div',
+        {
+          class: 'progress-track',
+          role: 'progressbar',
+          'aria-valuemin': '0',
+          'aria-valuemax': '100',
+          'aria-valuenow': String(progress),
+          'aria-valuetext': `${progress}%（${PROGRESS_BAND_LABELS[band]}）`,
+          'aria-label': `任务「${task.title}」的进度`,
+        },
+        h('div', { class: 'progress-fill', dataset: { band }, style: `width: ${progress}%` }),
+      ),
+      valueEl,
+    )
+  }
+
+  const slider = h('input', {
+    class: 'task-progress-slider',
+    type: 'range',
+    min: '0',
+    max: '100',
+    step: '1',
+    value: String(progress),
+    dataset: { band, progressFor: task.id },
+    title: '左右拖动调整进度（100% 自动完成）',
+    'aria-label': `任务「${task.title}」的进度`,
+    'aria-valuetext': `${progress}%（${PROGRESS_BAND_LABELS[band]}）`,
+  })
+  slider.style.setProperty('--progress', `${progress}%`)
+  slider.addEventListener('input', () => {
+    updateInlineProgressVisual(slider, valueEl, slider.value)
+  })
+  slider.addEventListener('change', async () => {
+    const next = clampProgressValue(slider.value)
+    updateInlineProgressVisual(slider, valueEl, next)
+    const keepFocus = document.activeElement === slider
+    if (keepFocus) pendingFocusProgressTaskId = task.id
+    const response = await commandWithToast('task:set-progress', { taskId: task.id, progress: next })
+    if (!response) renderTasks()
+  })
+  return h('div', { class: 'progress-line' }, slider, valueEl)
 }
 
 function taskCard(task, visibleTasks) {
@@ -672,7 +741,7 @@ function taskCard(task, visibleTasks) {
     { class: 'task-body' },
     h('div', { class: 'task-title-row' }, titleNode),
     taskMeta(task),
-    progressBar(task, { clickable: !archived }),
+    progressBar(task, { editable: !archived, clickableValue: !archived }),
   )
 
   const actions = []
@@ -764,11 +833,32 @@ function renderTasks() {
   for (const task of visibleTasks) elements.taskList.appendChild(taskCard(task, visibleTasks))
 
   if (pendingFocusTaskHandle) {
+    const focusId = pendingFocusTaskHandle
     const target = elements.taskList.querySelector(
-      `.task-card[data-task-id="${CSS.escape(pendingFocusTaskHandle)}"] .drag-handle`,
+      `.task-card[data-task-id="${CSS.escape(focusId)}"] .drag-handle`,
     )
-    pendingFocusTaskHandle = null
-    target?.focus()
+    if (target) {
+      target.focus()
+      requestAnimationFrame(() => {
+        if (pendingFocusTaskHandle === focusId) pendingFocusTaskHandle = null
+      })
+    } else {
+      pendingFocusTaskHandle = null
+    }
+  }
+  if (pendingFocusProgressTaskId) {
+    const focusId = pendingFocusProgressTaskId
+    const target = elements.taskList.querySelector(
+      `.task-progress-slider[data-progress-for="${CSS.escape(focusId)}"]`,
+    )
+    if (target) {
+      target.focus()
+      requestAnimationFrame(() => {
+        if (pendingFocusProgressTaskId === focusId) pendingFocusProgressTaskId = null
+      })
+    } else {
+      pendingFocusProgressTaskId = null
+    }
   }
 }
 
@@ -1229,7 +1319,7 @@ function renderArchive() {
         { class: 'archive-body' },
         h('div', { class: 'archive-title', text: task.title }),
         taskMeta(task, { archivedView: true }),
-        progressBar(task, { clickable: false }),
+        progressBar(task, { editable: false, clickableValue: false }),
       ),
       h(
         'div',

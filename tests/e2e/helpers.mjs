@@ -103,6 +103,14 @@ export async function pickOption(page, selectId, target, { byLabel = false } = {
   await expect(listbox).toBeHidden()
 }
 
+export async function setRangeValue(locator, value) {
+  await locator.evaluate((node, next) => {
+    node.value = String(next)
+    node.dispatchEvent(new Event('input', { bubbles: true }))
+    node.dispatchEvent(new Event('change', { bubbles: true }))
+  }, value)
+}
+
 export async function openTaskEditor(page, title) {
   const card = page.locator('.task-card', { hasText: title }).first()
   await card.locator('.task-title').click()

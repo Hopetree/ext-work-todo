@@ -11,6 +11,13 @@ export const DEFAULT_PRIORITY = 'medium'
 export const DEFAULT_LIST_NAME = '收件箱'
 export const SETTING_KEYS = Object.freeze(['defaultPriority', 'reportDraft', 'reportUpdatedAt'])
 export const REPORT_TITLE = '本周工作'
+export const PROGRESS_BAND_LABELS = Object.freeze({
+  zero: '未开始',
+  low: '起步',
+  mid: '推进中',
+  high: '接近完成',
+  done: '已完成',
+})
 
 export const LIMITS = Object.freeze({
   listName: 80,
@@ -97,6 +104,19 @@ function nowOf(ctx = {}) {
 
 export function priorityWeight(priority) {
   return PRIORITY_WEIGHT[priority] ?? 0
+}
+
+/**
+ * Colour band for a progress value shown in the UI:
+ * 0 → zero, 1–30 → low, 31–70 → mid, 71–99 → high, 100 → done.
+ */
+export function progressBand(value) {
+  const progress = Number(value)
+  if (!Number.isFinite(progress) || progress <= 0) return 'zero'
+  if (progress >= 100) return 'done'
+  if (progress <= 30) return 'low'
+  if (progress <= 70) return 'mid'
+  return 'high'
 }
 
 export function normalizeTags(input) {

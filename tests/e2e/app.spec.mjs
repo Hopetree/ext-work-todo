@@ -7,6 +7,7 @@ import {
   expectedFriday,
   openTaskEditor,
   pickOption,
+  setRangeValue,
   todayLocalDateKey,
 } from './helpers.mjs'
 
@@ -154,6 +155,96 @@ test('edits tasks, couples progress and completion, suspends, and persists manua
   await expect(reopened.locator('.task-title')).toHaveText(['第二', '第一（改）'])
   await expect(reopened.locator('.task-card', { hasText: '第一（改）' }).locator('.progress-value')).toHaveText('50%')
   await expect(reopened.locator('.tag-chip')).toHaveText(['#工作', '#本周'])
+  expect(harness.errors).toEqual([])
+})
+
+test('inline progress slider updates directly, changes color bands, and survives keyboard edits', async () => {
+  harness = await ExtensionHarness.launch()
+  const page = await harness.openPopup()
+  await addTask(page, '进度滑块')
+
+  const card = () => page.locator('.task-card', { hasText: '进度滑块' }).first()
+  const slider = () => card().locator('.task-progress-slider')
+  const badge = () => card().locator('.progress-value')
+  const storedTask = async () => (await harness.getStoredState()).tasks.find((task) => task.title === '进度滑块')
+
+  // 0% → zero band.
+  await expect(slider()).toHaveAttribute('data-band', 'zero')
+  await expect(slider()).toHaveAttribute('aria-valuetext', '0%（未开始）')
+  await expect(badge()).toHaveText('0%')
+  await expect(badge()).toHaveAttribute('data-band', 'zero')
+
+  // Real pointer drag on the range thumb persists immediately as a low-band value.
+  const box = await slider().boundingBox()
+  const centerY = box.y + box.height / 2
+  await page.mouse.move(box.x + 8, centerY)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.2, centerY, { steps: 8 })
+  await page.mouse.up()
+  await expect(slider()).toHaveAttribute('data-band', 'low')
+  const draggedValue = Number(await slider().inputValue())
+  expect(draggedValue).toBeGreaterThan(0)
+  expect(draggedValue).toBeLessThanOrEqual(30)
+  expect(await storedTask()).toMatchObject({ progress: draggedValue, completed: false })
+
+  // 1–30 → low band.
+  await setRangeValue(slider(), 25)
+  await expect(slider()).toHaveAttribute('data-band', 'low')
+  await expect(slider()).toHaveAttribute('aria-valuetext', '25%（起步）')
+  await expect(badge()).toHaveText('25%')
+  await expect(badge()).toHaveAttribute('data-band', 'low')
+  expect(await storedTask()).toMatchObject({ progress: 25, completed: false })
+  await expect(slider()).toBeVisible()
+
+  // 31–70 → mid band.
+  await setRangeValue(slider(), 45)
+  await expect(slider()).toHaveAttribute('data-band', 'mid')
+  await expect(badge()).toHaveAttribute('data-band', 'mid')
+  expect(await storedTask()).toMatchObject({ progress: 45, completed: false })
+
+  // 71–99 → high band.
+  await setRangeValue(slider(), 85)
+  await expect(slider()).toHaveAttribute('data-band', 'high')
+  await expect(slider()).toHaveAttribute('aria-valuetext', '85%（接近完成）')
+  await expect(badge()).toHaveText('85%')
+  await expect(badge()).toHaveAttribute('data-band', 'high')
+  expect(await storedTask()).toMatchObject({ progress: 85, completed: false })
+
+  // 100 → done band and automatic completion.
+  await setRangeValue(slider(), 100)
+  await expect(slider()).toHaveAttribute('data-band', 'done')
+  await expect(badge()).toHaveText('100%')
+  await expect(badge()).toHaveAttribute('data-band', 'done')
+  await expect(card()).toHaveClass(/is-completed/)
+  await expect(card().locator('.task-check')).toBeChecked()
+  expect(await storedTask()).toMatchObject({ progress: 100, completed: true })
+
+  // Lowering back to 0 reopens the task and switches back to the zero band.
+  await setRangeValue(slider(), 0)
+  await expect(slider()).toHaveAttribute('data-band', 'zero')
+  await expect(card()).not.toHaveClass(/is-completed/)
+  await expect(card().locator('.task-check')).not.toBeChecked()
+  expect(await storedTask()).toMatchObject({ progress: 0, completed: false })
+
+  // Keyboard: End → 100 (done), focus stays on the re-rendered slider; Home → 0.
+  await slider().focus()
+  await page.keyboard.press('End')
+  await expect(slider()).toHaveValue('100')
+  await expect(slider()).toHaveAttribute('data-band', 'done')
+  await expect(slider()).toBeFocused()
+  await expect(card().locator('.task-check')).toBeChecked()
+  expect(await storedTask()).toMatchObject({ progress: 100, completed: true })
+
+  await page.keyboard.press('Home')
+  await expect(slider()).toHaveValue('0')
+  await expect(slider()).toHaveAttribute('data-band', 'zero')
+  await expect(slider()).toBeFocused()
+  expect(await storedTask()).toMatchObject({ progress: 0, completed: false })
+
+  // The percentage badge still opens the precise edit dialog.
+  await badge().click()
+  await expect(page.locator('#task-dialog[open]')).toBeVisible()
+  await page.locator('#task-dialog [data-close-dialog="task-dialog"]').first().click()
   expect(harness.errors).toEqual([])
 })
 
