@@ -384,9 +384,16 @@ test('searches title and notes, combines filters, and clears them in one click',
 test('reorders lists by drag and persists order; options default priority affects new tasks', async () => {
   harness = await ExtensionHarness.launch()
   const options = await harness.openOptions()
-  const manifestVersion = await harness.serviceWorker.evaluate(() => chrome.runtime.getManifest().version)
-  await expect(options.locator('#version-badge')).toHaveText(`版本 ${manifestVersion}`)
-  await expect(options.locator('#version-text')).toHaveText(`ext-work-todo v${manifestVersion}`)
+  const manifestInfo = await harness.serviceWorker.evaluate(() => {
+    const manifest = chrome.runtime.getManifest()
+    return { name: manifest.name, title: manifest.action.default_title, version: manifest.version }
+  })
+  expect(manifestInfo.name).toBe('Work Todo')
+  expect(manifestInfo.title).toBe('Work Todo')
+  await expect(options).toHaveTitle('Work Todo · 设置')
+  await expect(options.locator('.eyebrow')).toHaveText('Work Todo')
+  await expect(options.locator('#version-badge')).toHaveText(`版本 ${manifestInfo.version}`)
+  await expect(options.locator('#version-text')).toHaveText(`Work Todo v${manifestInfo.version}`)
 
   // The periodic sync interval is a custom dropdown with fixed 1/5/15/30/60 minute options.
   const intervalButton = options.locator('#interval-button')
@@ -559,7 +566,7 @@ test('exports whole data as JSON and restores it by confirmed import without Dat
   const backup = JSON.parse(backupText)
   expect(backup.format).toBe('ext-work-todo-backup')
   expect(backup.schemaVersion).toBe(1)
-  expect(backup.app.name).toBe('ext-work-todo')
+  expect(backup.app.name).toBe('Work Todo')
   expect(backup.data.lists).toHaveLength(1)
   expect(backup.data.tasks).toHaveLength(3)
   expect(backup.data.settings).toEqual({ defaultPriority: 'high', projectName: '备份工作台' })

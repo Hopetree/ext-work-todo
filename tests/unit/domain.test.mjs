@@ -754,7 +754,7 @@ test('JSON backup exports only business data and round-trips through parseDataBa
   assert.equal(backup.format, BACKUP_FORMAT)
   assert.equal(backup.schemaVersion, BACKUP_SCHEMA_VERSION)
   assert.equal(backup.exportedAt, '2026-12-26T09:00:00.000Z')
-  assert.deepEqual(backup.app, { name: 'ext-work-todo', version: '1.2.3' })
+  assert.deepEqual(backup.app, { name: 'Work Todo', version: '1.2.3' })
   assert.deepEqual(backup.data.lists, state.lists)
   assert.deepEqual(backup.data.tasks, state.tasks)
   assert.deepEqual(backup.data.settings, state.settings)

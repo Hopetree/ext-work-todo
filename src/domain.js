@@ -681,7 +681,7 @@ export function createDataBackup(state, options = {}) {
     format: BACKUP_FORMAT,
     schemaVersion: BACKUP_SCHEMA_VERSION,
     exportedAt,
-    app: { name: 'ext-work-todo', version: appVersion },
+    app: { name: 'Work Todo', version: appVersion },
     data: {
       lists: asArray(state?.lists).map((list) => ({
         id: list.id,

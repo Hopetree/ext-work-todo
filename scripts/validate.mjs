@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const projectName = path.basename(root)
+const extensionName = 'Work Todo'
 const failures = []
 const checks = []
 
@@ -49,7 +50,8 @@ try {
 
 if (manifest) {
   check(manifest.manifest_version === 3, 'manifest_version is 3')
-  check(manifest.name === projectName, `manifest name equals directory name (${projectName})`)
+  check(manifest.name === extensionName, `manifest name is ${extensionName}`)
+  check(manifest.action?.default_title === extensionName, `action default_title is ${extensionName}`)
   check(/^\d+\.\d+\.\d+$/.test(manifest.version || ''), 'manifest version is semver')
   check(typeof manifest.description === 'string' && manifest.description.length > 0, 'manifest has a description')
   check(
@@ -191,7 +193,7 @@ if (failures.length > 0) {
 }
 
 console.log(`Validation passed: ${checks.length} checks`)
-console.log(`  project: ${projectName} v${manifest?.version}`)
+console.log(`  project: ${projectName} · ${extensionName} v${manifest?.version}`)
 console.log('  manifest permissions: storage, alarms; host: default DataRoost origin; custom origins optional')
 console.log('  runtime: no eval/new Function/setInterval, local scripts only, CSP self-only')
 console.log('  SDK: vendored 0.2.0 checksum matched, MIT license present, background-only usage')

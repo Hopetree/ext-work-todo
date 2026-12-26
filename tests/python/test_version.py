@@ -15,7 +15,7 @@ import package as package_script  # noqa: E402
 
 SAMPLE_MANIFEST = """{
   "manifest_version": 3,
-  "name": "ext-work-todo",
+  "name": "Work Todo",
   "version": "1.2.3",
   "description": "中文描述保持原样",
   "permissions": ["storage", "alarms"],

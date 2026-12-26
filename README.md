@@ -1,19 +1,19 @@
-# ext-work-todo
+# Work Todo
 
-`ext-work-todo` 是一个本地优先的 Manifest V3 浏览器扩展：在一个紧凑的 Popup 中管理多个任务列表、任务进度、归档与周报，并可选接入 [DataRoost](https://github.com/Hopetree/dataroost) 完成多端双向同步。
+**Work Todo** 是一个本地优先的 Manifest V3 浏览器扩展：在一个紧凑的 Popup 中管理多个任务列表、任务进度、归档与周报，并可选接入 [DataRoost](https://github.com/Hopetree/dataroost) 完成多端双向同步。仓库与目录名、发布包标识、存储键和同步集合标识保持 `ext-work-todo`，扩展显示名为 **Work Todo**。
 
 - **本地优先**：不配置 DataRoost 也能完整使用全部 TODO 功能。
 - **运行时零依赖**：原生 HTML / CSS / ES Modules，不需要打包或编译即可加载。
 - **DataRoost 同步**：同步逻辑、`chrome.alarms` 与 SDK 客户端全部位于后台 Service Worker；Popup 与 Options 只通过 `chrome.runtime.sendMessage` 与后台通信。
 - **开源**：MIT License。
 
-![ext-work-todo Popup](docs/screenshots/popup.png)
+![Work Todo Popup](docs/screenshots/popup.png)
 
 ## 功能
 
 - **列表管理**：创建、切换、重命名、删除多个列表；删除列表时，其下任务自动归档而不是永久删除；列表可拖拽排序（聚焦把手后也可用 `Alt + ↑/↓`），顺序自动保存。
 - **新建任务**：在当前列表输入标题回车创建；默认优先级来自设置项（高 / 中 / 低），默认截止日期为当周周五；新任务排在当前分组最前。
-- **Popup 显示名称**：Popup 顶部项目名称可配置，默认“工作待办”；在设置页“偏好设置”中修改（1–40 字符，自动合并多余空白），仅影响 Popup 显示与页面标题，不改变扩展标识、发布包名或同步集合名；作为 `projectName` 键值随 DataRoost 的 settings 集合同步。
+- **Popup 显示名称**：Popup 顶部项目名称可配置，默认“工作待办”；在设置页“偏好设置”中修改（1–40 字符，自动合并多余空白），仅影响 Popup 显示与页面标题，不改变扩展名称（Work Todo）、发布包名或同步集合名；作为 `projectName` 键值随 DataRoost 的 settings 集合同步。
 - **编辑任务**：标题、所属列表、优先级、截止日期、标签、备注与进度；移动任务到其他列表时放在目标列表最前。
 - **进度与完成**：任务列表中直接拖动进度滑块（也支持 `Home/End` 与方向键）即可修改 0–100 整数进度；进度调到 100 自动标记完成，调低自动恢复未完成；完成勾选设为 100%，取消完成设为 0%。进度按区间变色：0% 未开始（灰）、1–30% 起步（珊瑚红）、31–70% 推进中（琥珀）、71–99% 接近完成（蓝）、100% 已完成（翠绿）。
 - **挂起**：可挂起或取消挂起；挂起任务排在同组未挂起任务之后，且不进入周报。
@@ -55,7 +55,7 @@ python3 scripts/package.py --bump minor  # 自动 minor +1（1.0.1 → 1.1.0）�
 npm run package:current                  # 不递增版本，按当前 manifest 版本重建
 ```
 
-在 `chrome://extensions` 中直接选择 `dist/ext-work-todo` 即可加载；每次重新构建后在该扩展卡片上点击“重新加载”即可获得最新产物。构建只会递增 `manifest.json`，不会自动提交或打 tag——确认无误后请按 [CONTRIBUTING.md](CONTRIBUTING.md) 的发布流程提交并创建 `v<version>` tag。
+在 `chrome://extensions` 中直接选择 `dist/ext-work-todo` 即可加载（扩展卡片显示名称 **Work Todo**）；每次重新构建后在该扩展卡片上点击“重新加载”即可获得最新产物。构建只会递增 `manifest.json`，不会自动提交或打 tag——确认无误后请按 [CONTRIBUTING.md](CONTRIBUTING.md) 的发布流程提交并创建 `v<version>` tag。
 
 ## 使用说明
 
@@ -103,7 +103,7 @@ npm run package:current                  # 不递增版本，按当前 manifest 
 
 DataRoost 项目地址：<https://github.com/Hopetree/dataroost>。同步机制、同步方式与各场景速查表见 [docs/dataroost.md 第 1 节](docs/dataroost.md#1-同步机制与场景速查)，完整步骤、集合模式、冲突语义与验证清单见 [docs/dataroost.md](docs/dataroost.md)。
 
-![ext-work-todo Options](docs/screenshots/options.png)
+![Work Todo Options](docs/screenshots/options.png)
 
 1. 在 DataRoost 管理台创建（或确认已存在）两个专用集合：
    - `ext-work-todo.data`（`doc` 模式）：列表与任务文档；

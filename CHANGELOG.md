@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [1.0.15] - 2026-12-27
+
+### Changed
+
+- 扩展显示名由 `ext-work-todo` 改为 **Work Todo**：更新 `manifest.json` 的 `name` 与工具栏 `action.default_title`、Popup / Options 页面标题、Options 页品牌标识与页脚；JSON 备份导出的 `app.name` 也写入 `Work Todo`。
+- 仓库与目录名、发布包名（`ext-work-todo-v<version>.zip` / `dist/ext-work-todo/`）、存储键、DataRoost 集合名与 JSON 备份格式标识（`ext-work-todo-backup`）保持 `ext-work-todo` 不变。打包与静态校验改为分别校验项目标识和扩展显示名，不再要求 `manifest.name` 等于目录名；GitHub Release 标题改为 `Work Todo v<version>`。
+- 文档补充「扩展显示名为 Work Todo、项目/目录标识为 ext-work-todo」的说明并更新 Options 截图。
+
 ## [1.0.14] - 2026-12-27
 
 ### Docs

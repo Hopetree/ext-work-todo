@@ -26,6 +26,8 @@ from version import bump_manifest
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
+PROJECT_SLUG = "ext-work-todo"
+EXTENSION_NAME = "Work Todo"
 FIXED_ZIP_TIME = (2026, 1, 1, 0, 0, 0)
 FILE_MODE = 0o100644
 
@@ -177,10 +179,11 @@ def main(argv: list[str] | None = None) -> None:
     except Exception as error:  # noqa: BLE001 - surface the exact parse error
         fail(f"cannot read manifest.json: {error}")
 
-    name = manifest.get("name", "")
+    name = PROJECT_SLUG
+    display_name = manifest.get("name", "")
     version = manifest.get("version", "")
-    if name != ROOT.name or Path(name).name != name or name in {".", ".."}:
-        fail(f"manifest name ({name!r}) must equal project directory name ({ROOT.name!r})")
+    if display_name != EXTENSION_NAME:
+        fail(f"manifest display name ({display_name!r}) must equal {EXTENSION_NAME!r}")
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         fail(f"manifest version must be semver, got {version!r}")
 
@@ -191,7 +194,6 @@ def main(argv: list[str] | None = None) -> None:
         old_version, new_version = bump_manifest(manifest_path, args.bump)
         print(f"Bumped manifest version {old_version} -> {new_version} ({args.bump})")
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        name = manifest["name"]
         version = manifest["version"]
 
     output = DIST / f"{name}-v{version}.zip"

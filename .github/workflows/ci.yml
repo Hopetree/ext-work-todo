@@ -138,6 +138,6 @@ jobs:
           VERSION="$(python3 -c "import json; print(json.load(open('manifest.json', encoding='utf-8'))['version'])")"
           gh release create "${GITHUB_REF_NAME}" "dist/ext-work-todo-v${VERSION}.zip" \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "ext-work-todo v${VERSION}" \
+            --title "Work Todo v${VERSION}" \
             --generate-notes \
             --verify-tag

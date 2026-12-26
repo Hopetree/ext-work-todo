@@ -1,6 +1,6 @@
 # DataRoost 同步
 
-本文说明 `ext-work-todo` 如何接入 [DataRoost](https://github.com/Hopetree/dataroost) 0.2.0（同步协议 v1），以及如何复现同步验收。DataRoost 项目地址：<https://github.com/Hopetree/dataroost>。实现依据：DataRoost `docs/integration-extension.md`、`docs/protocol.md` 与官方 `single-extension` 参考实现的接入模式；SDK 构建产物随扩展本地打包在 `vendor/dataroost-sync.esm.js`。
+本文说明 **Work Todo**（仓库与项目标识 `ext-work-todo`）如何接入 [DataRoost](https://github.com/Hopetree/dataroost) 0.2.0（同步协议 v1），以及如何复现同步验收。DataRoost 项目地址：<https://github.com/Hopetree/dataroost>。实现依据：DataRoost `docs/integration-extension.md`、`docs/protocol.md` 与官方 `single-extension` 参考实现的接入模式；SDK 构建产物随扩展本地打包在 `vendor/dataroost-sync.esm.js`。
 
 ## 1. 同步机制与场景速查
 
