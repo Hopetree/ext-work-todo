@@ -895,6 +895,78 @@ export function docToTask(payload, expectedId) {
   }
 }
 
+/**
+ * Import a DataRoost conflict copy as an independent, active entity.
+ * The original conflict copy is removed from state.conflicts; the background
+ * worker separately queues deletion of the remote conflict document.
+ */
+export function importConflictAsEntity(state, payload = {}, ctx = {}) {
+  const conflictId = validateId(payload.conflictId, '冲突记录')
+  const conflicts = asArray(state.conflicts)
+  const conflict = conflicts.find((item) => item.id === conflictId)
+  if (!conflict) fail('conflict_not_found', '冲突副本不存在，可能已被处理')
+  const originalId = conflict.originalId || originalIdFromConflict(conflictId)
+  const kind = conflictKind(conflictId, conflict.payload)
+  if (!kind) fail('conflict_invalid', '无法识别冲突副本的记录类型')
+  const now = nowOf(ctx)
+  const remaining = { ...state, conflicts: conflicts.filter((item) => item.id !== conflictId) }
+  if (kind === 'list') {
+    const doc = docToList(conflict.payload, originalId)
+    if (!doc) fail('conflict_invalid', '冲突副本内容不完整，无法导入为列表')
+    const order =
+      state.lists.filter((list) => !list.deletedAt).reduce((max, list) => Math.max(max, Number(list.order) || 0), 0) +
+      1000
+    const list = {
+      id: nextId('list', ctx),
+      name: doc.name,
+      order,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    }
+    return {
+      state: { ...remaining, lists: [...state.lists, list] },
+      result: { kind, id: list.id, listId: list.id },
+    }
+  }
+  const doc = docToTask(conflict.payload, originalId)
+  if (!doc) fail('conflict_invalid', '冲突副本内容不完整，无法导入为任务')
+  let target = null
+  if (payload.targetListId) {
+    target = state.lists.find((list) => list.id === payload.targetListId && !list.deletedAt) || null
+    if (!target) fail('invalid_list', '导入目标列表不存在或已删除')
+  } else {
+    target =
+      state.lists.find((list) => list.id === doc.listId && !list.deletedAt) || activeLists(state)[0] || null
+  }
+  let lists = state.lists
+  if (!target) {
+    target = makeList(DEFAULT_LIST_NAME, 1000, ctx)
+    lists = [...state.lists, target]
+  }
+  const task = {
+    id: nextId('task', ctx),
+    listId: target.id,
+    title: doc.title,
+    priority: doc.priority,
+    dueDate: doc.dueDate,
+    tags: doc.tags,
+    notes: doc.notes,
+    progress: doc.progress,
+    completed: doc.completed,
+    suspended: doc.suspended,
+    archived: false,
+    archivedAt: null,
+    order: topOrderForList(state.tasks, target.id),
+    createdAt: now,
+    updatedAt: now,
+  }
+  return {
+    state: { ...remaining, lists, tasks: [...state.tasks, task] },
+    result: { kind, id: task.id, listId: target.id },
+  }
+}
+
 export function isConflictRecordId(id) {
   return typeof id === 'string' && id.includes('~conflict~')
 }
@@ -918,7 +990,7 @@ export function normalizeSettingsEntries(entries) {
   const map = Array.isArray(entries) ? entries : []
   for (const entry of map) {
     const key = Array.isArray(entry) ? entry[0] : entry?.key
-    let value = Array.isArray(entry) ? entry[1] : entry?.value
+    const value = Array.isArray(entry) ? entry[1] : entry?.value
     if (!SETTING_KEYS.includes(key)) {
       unknown.push(String(key))
       continue
@@ -942,16 +1014,17 @@ export function effectiveDefaultPriority(settings) {
 export function normalizeSettingForStorage(key, value) {
   if (!SETTING_KEYS.includes(key)) fail('invalid_setting', '未知设置项')
   if (typeof value !== 'string') fail('invalid_setting', '设置值必须是字符串')
+  const text = value
   if (key === 'defaultPriority') {
-    if (!PRIORITIES.includes(value)) fail('invalid_setting', '默认优先级无效')
-    return value
+    if (!PRIORITIES.includes(text)) fail('invalid_setting', '默认优先级无效')
+    return text
   }
   if (key === 'reportDraft') {
-    if (value.length > LIMITS.report) fail('invalid_setting', '周报草稿过长')
-    return value
+    if (text.length > LIMITS.report) fail('invalid_setting', '周报草稿过长')
+    return text
   }
-  if (!isIsoTimestamp(value)) fail('invalid_setting', '周报更新时间无效')
-  return value
+  if (!isIsoTimestamp(text)) fail('invalid_setting', '周报更新时间无效')
+  return text
 }
 
 export function priorityLabel(priority) {

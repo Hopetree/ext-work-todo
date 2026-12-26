@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ext-work-todo · 设置</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body class="options-body">
+    <header class="page-header">
+      <div class="header-inner">
+        <div class="brand">
+          <img src="icons/icon48.png" alt="" width="40" height="40" />
+          <div>
+            <p class="eyebrow">ext-work-todo</p>
+            <h1>扩展设置</h1>
+          </div>
+        </div>
+        <a class="header-link" href="popup.html" target="_blank" rel="noopener">在标签页打开任务面板 ↗</a>
+      </div>
+    </header>
+
+    <main class="options-main">
+      <div id="load-error" class="alert alert-danger" role="alert" hidden></div>
+
+      <section class="card" aria-labelledby="pref-title">
+        <div class="card-head">
+          <div>
+            <h2 id="pref-title">偏好设置</h2>
+            <p>新建任务时的默认优先级，可在创建后单独修改；默认截止日期始终是当周的周五。</p>
+          </div>
+        </div>
+        <div class="card-body pref-row">
+          <label class="field field-narrow">
+            <span>新任务默认优先级</span>
+            <select id="default-priority">
+              <option value="high">高</option>
+              <option value="medium">中</option>
+              <option value="low">低</option>
+            </select>
+          </label>
+          <p class="hint">该设置属于键值配置，会随 DataRoost 的 settings 集合同步（按最后写入生效）。</p>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="sync-title">
+        <div class="card-head">
+          <div>
+            <h2 id="sync-title">DataRoost 数据同步</h2>
+            <p>可选连接 DataRoost。未配置、服务离线或权限缺失时，所有 TODO 功能仍可本地使用。</p>
+          </div>
+          <span id="sync-state-badge" class="state-badge" data-state="unconfigured">未配置同步</span>
+        </div>
+
+        <div class="card-body">
+          <div class="status-grid" aria-live="polite">
+            <div class="status-item">
+              <span class="status-label">上次同步</span>
+              <strong id="status-last-sync">—</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">触发方式</span>
+              <strong id="status-trigger">—</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">待同步</span>
+              <strong id="status-pending">0 条</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">冲突副本</span>
+              <strong id="status-conflicts">0 个</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">定时同步</span>
+              <strong id="status-timer">0 次</strong>
+            </div>
+            <div class="status-item">
+              <span class="status-label">上次定时触发</span>
+              <strong id="status-last-timer">—</strong>
+            </div>
+          </div>
+          <p id="status-summary" class="status-summary" hidden></p>
+          <p id="status-error" class="alert alert-danger" role="alert" hidden></p>
+          <p id="status-warning" class="alert alert-warn" role="status" hidden></p>
+
+          <form id="dataroost-form" class="config-form" novalidate>
+            <div class="form-grid">
+              <label class="field field-wide">
+                <span>服务地址</span>
+                <input id="base-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8654" required />
+                <small>只填写协议、主机和端口，不要包含路径。默认 <code>http://127.0.0.1:8654</code>。</small>
+              </label>
+
+              <label class="field field-wide">
+                <span>客户端 Token</span>
+                <div class="token-row">
+                  <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="dr_..." aria-describedby="token-help" />
+                  <button id="toggle-token-btn" class="btn btn-outline" type="button" aria-pressed="false">显示</button>
+                </div>
+                <small id="token-help">Token 只保存在本机 <code>chrome.storage.local</code> 的专用配置键中，保存后不再回显。Token 无效、过期、被吊销或轮换时，扩展会暂停同步并提示重新填写。</small>
+              </label>
+
+              <label class="field">
+                <span>数据集合名（doc 模式）</span>
+                <input id="data-collection" type="text" autocomplete="off" spellcheck="false" placeholder="ext-work-todo.data" required />
+              </label>
+
+              <label class="field">
+                <span>设置集合名（kv 模式）</span>
+                <input id="settings-collection" type="text" autocomplete="off" spellcheck="false" placeholder="ext-work-todo.settings" required />
+              </label>
+
+              <label class="field">
+                <span>周期同步间隔</span>
+                <select id="interval">
+                  <option value="0.5">30 秒（Chrome 120+ 最小值）</option>
+                  <option value="1">1 分钟</option>
+                  <option value="5">5 分钟</option>
+                  <option value="15">15 分钟</option>
+                  <option value="30">30 分钟</option>
+                </select>
+              </label>
+
+              <div class="field field-note">
+                <span>同步触发</span>
+                <p>安装与浏览器启动、周期定时、业务数据变更后防抖、手动“立即同步”。Service Worker 被回收后仍会由 <code>chrome.alarms</code> 唤醒。</p>
+              </div>
+            </div>
+
+            <p id="url-warning" class="alert alert-warn" hidden></p>
+            <p id="config-error" class="alert alert-danger" role="alert" hidden></p>
+
+            <div class="form-actions">
+              <button id="save-config-btn" class="btn btn-primary" type="submit">保存并连接</button>
+              <button id="sync-now-btn" class="btn btn-outline" type="button">立即同步</button>
+            </div>
+            <p class="form-footnote">
+              集合名须匹配 <code>^[a-z0-9][a-z0-9._-]{0,63}$</code>；数据集合必须为 <strong>doc</strong>、设置集合必须为 <strong>kv</strong>，创建后不可更改模式。Token 的集合白名单需要同时包含这两个集合。
+            </p>
+          </form>
+        </div>
+      </section>
+
+      <section id="strategy-card" class="card card-attention" aria-labelledby="strategy-title" hidden>
+        <div class="card-head">
+          <div>
+            <h2 id="strategy-title">首次接入：请选择处理方式</h2>
+            <p id="strategy-message">本地与服务器都已有数据。在你明确选择之前，扩展不会合并或覆盖任何一侧的数据，本地功能仍可使用。</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <p id="strategy-collections" class="strategy-collections"></p>
+          <div class="strategy-options">
+            <div class="strategy-option">
+              <div>
+                <h3>合并 <span class="pill pill-recommended">推荐</span></h3>
+                <p>保留本地和服务器两侧的数据。同一条记录在两侧都有不同修改时，不会静默覆盖，而是生成“冲突副本”，稍后可在这里决定导入还是删除。</p>
+              </div>
+              <button id="choose-merge-btn" class="btn btn-primary" type="button">合并两边数据</button>
+            </div>
+            <div class="strategy-option strategy-option-danger">
+              <div>
+                <h3>以服务器为准</h3>
+                <p>丢弃本地同步集合中的数据与未推送修改，完全采用服务器当前快照。执行前会再次确认。</p>
+              </div>
+              <button id="choose-server-wins-btn" class="btn btn-danger-quiet" type="button">以服务器为准…</button>
+            </div>
+          </div>
+          <p class="hint">等待选择期间新增或修改的本地数据，也会在你确认策略后一并参与合并（选择“以服务器为准”时会被丢弃）。</p>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="conflicts-title">
+        <div class="card-head">
+          <div>
+            <h2 id="conflicts-title">冲突副本与同步问题</h2>
+            <p>DataRoost 在 doc 集合发生版本冲突时会自动生成冲突副本；它们不会自动成为正式任务或列表。</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <h3 class="subhead">冲突副本</h3>
+          <div id="conflicts-empty" class="empty-line">暂无冲突副本。</div>
+          <div id="conflicts-list" class="item-list"></div>
+
+          <h3 class="subhead subhead-spaced">同步问题</h3>
+          <div id="issues-empty" class="empty-line">暂无同步问题。</div>
+          <div id="issues-list" class="item-list"></div>
+          <div id="failed-actions" class="issue-actions" hidden>
+            <button id="retry-failed-btn" class="btn btn-outline" type="button">重试失败记录</button>
+            <span class="hint">无法重试的校验错误（如 payload_too_large）需要先精简或修正对应任务，再保存或重试。</span>
+          </div>
+        </div>
+      </section>
+
+      <p class="page-foot">
+        <span id="version-text">ext-work-todo</span> · MIT License · 无遥测；仅在你配置 DataRoost 后访问所填服务地址。
+      </p>
+    </main>
+
+    <dialog id="server-wins-dialog" class="dialog">
+      <div class="dialog-head">
+        <h2>确认以服务器为准？</h2>
+        <button class="icon-btn" type="button" data-close-dialog="server-wins-dialog" aria-label="关闭">✕</button>
+      </div>
+      <div class="dialog-body">
+        <p class="dialog-warning">此操作会<strong>丢弃本地同步集合中的全部数据和未推送修改</strong>，并完全采用服务器快照；无法从扩展内撤销。</p>
+        <p>服务器数据本身不会被删除，但本地尚未推送的内容将永久丢失。如果只是想保留本地内容，请取消并选择“合并”。</p>
+        <label class="check-line">
+          <input id="server-wins-check" type="checkbox" />
+          <span>我已知晓：本地同步数据将被丢弃，并以服务器为准。</span>
+        </label>
+      </div>
+      <div class="dialog-foot">
+        <button class="btn btn-quiet" type="button" data-close-dialog="server-wins-dialog">取消</button>
+        <button id="server-wins-confirm" class="btn btn-danger" type="button" disabled>确认以服务器为准</button>
+      </div>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  applyCommand,
   archiveTask,
   archiveToCsv,
   buildWeeklyReport,
@@ -18,6 +17,7 @@ import {
   DomainError,
   emptyState,
   filterTasks,
+  importConflictAsEntity,
   isConflictRecordId,
   isDefaultFilters,
   listToDoc,
@@ -54,10 +54,6 @@ function context(start = '2026-12-21T01:00:00.000Z') {
       return `${prefix}-test-${id}`
     },
   }
-}
-
-function run(state, type, payload, ctx) {
-  return applyCommand(state, type, payload, ctx)
 }
 
 function addList(state, name, ctx) {
@@ -109,7 +105,7 @@ test('lists can be created, renamed, reordered and soft-deleted', () => {
 test('deleting a list archives its active tasks, keeps already archived tasks, and keeps list metadata', () => {
   const ctx = context()
   let state = emptyState()
-  let out = addList(state, '工作', ctx)
+  const out = addList(state, '工作', ctx)
   state = out.state
   const workId = out.result.listId
   state = addList(state, '工作', ctx).state
@@ -163,7 +159,7 @@ test('creating a task uses the default priority, Friday due date, top order and 
 test('task fields can be edited and moving to another list places the task first there', () => {
   const ctx = context()
   let state = emptyState()
-  let out = addList(state, '工作', ctx)
+  const out = addList(state, '工作', ctx)
   state = out.state
   const workId = out.result.listId
   state = addList(state, '生活', ctx).state
@@ -325,7 +321,7 @@ test('suspend state moves a task after unsuspended tasks and can be reverted', (
 test('archiving and restoring handles active lists, deleted lists, explicit targets and batches', () => {
   const ctx = context()
   let state = emptyState()
-  let out = addList(state, '工作', ctx)
+  const out = addList(state, '工作', ctx)
   state = out.state
   const workId = out.result.listId
   state = addList(state, '生活', ctx).state
@@ -417,7 +413,7 @@ test('archived tasks are read-only for progress, completion, suspension and reor
 test('filters combine with AND, default to unarchived, and support tag intersection', () => {
   const ctx = context()
   let state = emptyState()
-  let out = addList(state, '工作', ctx)
+  const out = addList(state, '工作', ctx)
   state = out.state
   const listId = out.result.listId
   let created = createTask(state, { title: '写同步方案', listId }, ctx)
@@ -462,7 +458,7 @@ test('filters combine with AND, default to unarchived, and support tag intersect
 test('weekly report groups by active list, includes completed tasks, and excludes archived and suspended tasks', () => {
   const ctx = context()
   let state = emptyState()
-  let initial = addList(state, '工作', ctx)
+  const initial = addList(state, '工作', ctx)
   state = initial.state
   const workId = initial.result.listId
   state = addList(state, '生活', ctx).state
@@ -471,7 +467,7 @@ test('weekly report groups by active list, includes completed tasks, and exclude
 
   let created = createTask(state, { title: '整理同步方案', listId: workId }, ctx)
   state = created.state
-  let a = created.result.taskId
+  const a = created.result.taskId
   state = setTaskProgress(state, { taskId: a, progress: 60 }, ctx).state
   ctx.tick()
   created = createTask(state, { title: '完成周报', listId: workId }, ctx)
@@ -532,7 +528,7 @@ test('report drafts, default priority setting, and normalization are persisted o
 test('CSV export escapes fields, guards formulas, and respects archive filters', () => {
   const ctx = context()
   let state = emptyState()
-  let out = addList(state, '工作, "重点"', ctx)
+  const out = addList(state, '工作, "重点"', ctx)
   state = out.state
   const workId = out.result.listId
   let created = createTask(state, { title: '=SUM(A1:A2)', listId: workId }, ctx)
@@ -582,6 +578,59 @@ test('sync document mapping round-trips and rejects invalid records', () => {
   assert.ok(isConflictRecordId(`${task.id}~conflict~abc-123`))
   assert.equal(originalIdFromConflict(`${task.id}~conflict~abc-123`), task.id)
   assert.equal(originalIdFromConflict(task.id), task.id)
+})
+
+test('conflict copies can be imported as active tasks or lists without touching the original', () => {
+  const ctx = context()
+  let state = emptyState()
+  const initial = addList(state, '工作', ctx)
+  state = initial.state
+  const workId = initial.result.listId
+  const created = addTask(state, workId, '本地版本', ctx)
+  state = created.state
+  const original = state.tasks[0]
+  state = { ...state, tasks: [] }
+  const conflictId = `${original.id}~conflict~abc-123`
+  state = {
+    ...state,
+    conflicts: [
+      { id: conflictId, originalId: original.id, kind: 'task', payload: taskToDoc(original) },
+    ],
+  }
+  const imported = importConflictAsEntity(state, { conflictId }, ctx)
+  state = imported.state
+  assert.equal(imported.result.kind, 'task')
+  assert.equal(state.conflicts.length, 0)
+  assert.equal(state.tasks.length, 1)
+  assert.notEqual(state.tasks[0].id, original.id)
+  assert.equal(state.tasks[0].title, '本地版本')
+  assert.equal(state.tasks[0].listId, workId)
+  assert.equal(state.tasks[0].archived, false)
+
+  const list = state.lists[0]
+  const listConflictId = `${list.id}~conflict~def-456`
+  state = {
+    ...state,
+    lists: state.lists.map((item) => ({ ...item, deletedAt: '2026-12-21T05:00:00.000Z' })),
+    conflicts: [
+      { id: listConflictId, originalId: list.id, kind: 'list', payload: listToDoc({ ...list, deletedAt: null }) },
+    ],
+  }
+  const importedList = importConflictAsEntity(state, { conflictId: listConflictId }, ctx)
+  state = importedList.state
+  const newList = state.lists.find((item) => item.id === importedList.result.id)
+  assert.equal(newList.name, '工作')
+  assert.equal(newList.deletedAt, null)
+  assert.equal(state.conflicts.length, 0)
+
+  state = {
+    ...state,
+    conflicts: [{ id: 'task-x~conflict~bad', originalId: 'task-x', kind: 'task', payload: { broken: true } }],
+  }
+  assert.throws(
+    () => importConflictAsEntity(state, { conflictId: 'task-x~conflict~bad' }, ctx),
+    (error) => error.code === 'conflict_invalid',
+  )
 })
 
 test('settings entries are normalized and unknown keys are reported separately', () => {

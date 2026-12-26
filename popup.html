@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ext-work-todo</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body class="popup-body">
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <img src="icons/icon32.png" alt="" width="24" height="24" />
+          <span class="brand-name">ext-work-todo</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="sync-chip" class="sync-chip" type="button" data-state="unconfigured" title="打开同步设置">
+            <span class="sync-dot" aria-hidden="true"></span>
+            <span id="sync-label">未配置同步</span>
+          </button>
+          <button id="open-options-btn" class="btn btn-quiet" type="button">设置</button>
+        </div>
+      </header>
+
+      <div id="banner" class="banner" role="status" hidden>
+        <span id="banner-text" class="banner-text"></span>
+        <button id="banner-action" class="banner-action" type="button" hidden>去处理</button>
+      </div>
+
+      <div class="layout">
+        <aside class="sidebar" aria-label="任务列表">
+          <div class="sidebar-head">
+            <h1>任务列表</h1>
+            <button id="add-list-btn" class="icon-btn icon-btn-light" type="button" title="新建列表" aria-label="新建列表">＋</button>
+          </div>
+          <ul id="list-tree" class="list-tree"></ul>
+          <div class="sidebar-tip">拖动左侧把手调整列表顺序；聚焦把手后可用 Alt + ↑/↓ 移动。</div>
+        </aside>
+
+        <main class="main">
+          <nav class="view-tabs" role="tablist" aria-label="视图">
+            <button class="view-tab is-active" type="button" role="tab" aria-selected="true" data-view="tasks">
+              任务 <span id="tab-task-count" class="tab-count">0</span>
+            </button>
+            <button class="view-tab" type="button" role="tab" aria-selected="false" data-view="archive">
+              已归档 <span id="tab-archive-count" class="tab-count">0</span>
+            </button>
+            <button class="view-tab" type="button" role="tab" aria-selected="false" data-view="report">周报</button>
+          </nav>
+
+          <section id="view-tasks" class="view" role="tabpanel" aria-label="任务">
+            <form id="quick-add" class="quick-add" novalidate>
+              <label class="sr-only" for="quick-add-input">新任务标题</label>
+              <input
+                id="quick-add-input"
+                class="quick-add-input"
+                type="text"
+                maxlength="200"
+                placeholder="添加任务，回车创建"
+                autocomplete="off"
+              />
+              <button class="btn btn-primary" type="submit">添加</button>
+            </form>
+
+            <div class="toolbar">
+              <div class="search-box">
+                <label class="sr-only" for="task-search">搜索任务</label>
+                <input id="task-search" type="search" placeholder="搜索标题和备注" autocomplete="off" />
+              </div>
+              <button id="filter-toggle" class="btn btn-outline" type="button" aria-expanded="false" aria-controls="filter-panel">
+                筛选 <span id="filter-badge" class="badge" hidden>0</span>
+              </button>
+              <button id="filter-clear-btn" class="btn btn-quiet" type="button" hidden>清除筛选</button>
+            </div>
+
+            <div id="filter-panel" class="filter-panel" hidden>
+              <div class="filter-grid">
+                <label class="field">
+                  <span>优先级</span>
+                  <select id="filter-priority">
+                    <option value="all">全部优先级</option>
+                    <option value="high">高</option>
+                    <option value="medium">中</option>
+                    <option value="low">低</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>完成状态</span>
+                  <select id="filter-completion">
+                    <option value="all">全部状态</option>
+                    <option value="incomplete">未完成</option>
+                    <option value="completed">已完成</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>归档状态</span>
+                  <select id="filter-archive">
+                    <option value="active">未归档</option>
+                    <option value="archived">已归档</option>
+                    <option value="all">全部</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>挂起状态</span>
+                  <select id="filter-suspension">
+                    <option value="all">全部</option>
+                    <option value="active">未挂起</option>
+                    <option value="suspended">已挂起</option>
+                  </select>
+                </label>
+              </div>
+              <fieldset class="tag-filter">
+                <legend>标签（需同时包含所选标签）</legend>
+                <div id="filter-tags" class="tag-options"></div>
+              </fieldset>
+              <div class="filter-panel-foot">
+                <button id="filter-panel-clear" class="btn btn-quiet" type="button">清除全部筛选</button>
+              </div>
+            </div>
+
+            <div id="active-filters" class="chips" hidden></div>
+            <div id="task-summary" class="list-summary" aria-live="polite"></div>
+            <div id="task-list" class="task-list" role="list"></div>
+            <div id="task-empty" class="empty" hidden></div>
+          </section>
+
+          <section id="view-archive" class="view" role="tabpanel" aria-label="已归档" hidden>
+            <div class="section-head">
+              <div>
+                <h2>已归档任务</h2>
+                <p id="archive-count" class="section-sub"></p>
+              </div>
+              <button id="archive-export-btn" class="btn btn-outline" type="button">导出 CSV</button>
+            </div>
+            <div class="archive-toolbar">
+              <div class="search-box">
+                <label class="sr-only" for="archive-search">搜索已归档任务</label>
+                <input id="archive-search" type="search" placeholder="搜索归档任务的标题和备注" autocomplete="off" />
+              </div>
+              <label class="field field-inline">
+                <span>列表</span>
+                <select id="archive-list-filter"></select>
+              </label>
+            </div>
+            <div class="archive-bulk">
+              <label class="check-line">
+                <input id="archive-select-all" type="checkbox" />
+                <span>全选当前结果</span>
+              </label>
+              <div class="archive-bulk-actions">
+                <label class="field field-inline">
+                  <span>还原到</span>
+                  <select id="archive-restore-target"></select>
+                </label>
+                <button id="archive-bulk-restore" class="btn btn-outline" type="button" disabled>还原所选</button>
+                <button id="archive-bulk-delete" class="btn btn-danger-quiet" type="button" disabled>永久删除所选</button>
+              </div>
+            </div>
+            <div id="archive-list" class="archive-list"></div>
+            <div id="archive-empty" class="empty" hidden></div>
+          </section>
+
+          <section id="view-report" class="view view-report" role="tabpanel" aria-label="周报" hidden>
+            <div class="section-head">
+              <div>
+                <h2>本周工作</h2>
+                <p class="section-sub">包含所有未归档、未挂起的任务，不受搜索和筛选影响。可直接编辑后复制。</p>
+              </div>
+            </div>
+            <textarea id="report-text" class="report-text" spellcheck="false" aria-label="周报内容"></textarea>
+            <div class="report-foot">
+              <span id="report-status" class="report-status" aria-live="polite"></span>
+              <div class="report-actions">
+                <button id="report-regenerate-btn" class="btn btn-outline" type="button">重新生成</button>
+                <button id="report-copy-btn" class="btn btn-primary" type="button">一键复制</button>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <dialog id="task-dialog" class="dialog">
+      <form id="task-form" class="dialog-form" novalidate>
+        <div class="dialog-head">
+          <h2>编辑任务</h2>
+          <button class="icon-btn" type="button" data-close-dialog="task-dialog" aria-label="关闭">✕</button>
+        </div>
+        <div class="dialog-body">
+          <label class="field">
+            <span>标题</span>
+            <input id="task-title" type="text" maxlength="200" required autocomplete="off" />
+          </label>
+          <div class="field-row">
+            <label class="field">
+              <span>所属列表</span>
+              <select id="task-list-select"></select>
+            </label>
+            <label class="field">
+              <span>优先级</span>
+              <select id="task-priority">
+                <option value="high">高</option>
+                <option value="medium">中</option>
+                <option value="low">低</option>
+              </select>
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field">
+              <span>截止日期</span>
+              <input id="task-due-date" type="date" required />
+            </label>
+            <label class="field">
+              <span>标签（逗号分隔）</span>
+              <input id="task-tags" type="text" maxlength="600" placeholder="工作, 本周" autocomplete="off" />
+            </label>
+          </div>
+          <div class="field">
+            <label class="field-label-row" for="task-progress-range">
+              <span>进度</span>
+              <span id="task-progress-label" class="progress-label"></span>
+            </label>
+            <div class="progress-editor">
+              <input id="task-progress-range" type="range" min="0" max="100" step="1" value="0" />
+              <input id="task-progress-number" class="progress-number" type="number" min="0" max="100" step="1" value="0" aria-label="进度百分比" />
+              <span>%</span>
+            </div>
+            <p class="field-hint">调到 100 会自动标记完成；调低会自动恢复未完成。</p>
+          </div>
+          <label class="field">
+            <span>备注</span>
+            <textarea id="task-notes" rows="4" maxlength="20000"></textarea>
+          </label>
+          <p id="task-form-error" class="form-error" role="alert" hidden></p>
+        </div>
+        <div class="dialog-foot">
+          <button class="btn btn-quiet" type="button" data-close-dialog="task-dialog">取消</button>
+          <button id="task-save-btn" class="btn btn-primary" type="submit">保存</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="list-dialog" class="dialog dialog-small">
+      <form id="list-form" class="dialog-form" novalidate>
+        <div class="dialog-head">
+          <h2 id="list-dialog-title">新建列表</h2>
+          <button class="icon-btn" type="button" data-close-dialog="list-dialog" aria-label="关闭">✕</button>
+        </div>
+        <div class="dialog-body">
+          <label class="field">
+            <span>列表名称</span>
+            <input id="list-name" type="text" maxlength="80" required autocomplete="off" />
+          </label>
+          <p id="list-form-error" class="form-error" role="alert" hidden></p>
+        </div>
+        <div class="dialog-foot">
+          <button class="btn btn-quiet" type="button" data-close-dialog="list-dialog">取消</button>
+          <button class="btn btn-primary" type="submit">保存</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="confirm-dialog" class="dialog dialog-small">
+      <form method="dialog" class="dialog-form">
+        <div class="dialog-head">
+          <h2 id="confirm-title">确认</h2>
+        </div>
+        <div class="dialog-body">
+          <p id="confirm-message" class="confirm-message"></p>
+        </div>
+        <div class="dialog-foot">
+          <button class="btn btn-quiet" value="cancel" type="submit">取消</button>
+          <button id="confirm-ok" class="btn btn-danger" value="confirm" type="submit">确认</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
