@@ -231,6 +231,9 @@ test('searches title and notes, combines filters, and clears them in one click',
 test('reorders lists by drag and persists order; options default priority affects new tasks', async () => {
   harness = await ExtensionHarness.launch()
   const options = await harness.openOptions()
+  const manifestVersion = await harness.serviceWorker.evaluate(() => chrome.runtime.getManifest().version)
+  await expect(options.locator('#version-badge')).toHaveText(`版本 ${manifestVersion}`)
+  await expect(options.locator('#version-text')).toHaveText(`ext-work-todo v${manifestVersion}`)
   await options.locator('#default-priority').selectOption('high')
   await expect(options.locator('#toast')).toContainText('默认优先级已保存')
 

@@ -47,6 +47,7 @@ const elements = {
   issuesList: byId('issues-list'),
   failedActions: byId('failed-actions'),
   retryFailedBtn: byId('retry-failed-btn'),
+  versionBadge: byId('version-badge'),
   versionText: byId('version-text'),
   toast: byId('toast'),
 }
@@ -548,6 +549,7 @@ async function init() {
   bindEvents()
   try {
     const manifest = chrome.runtime.getManifest()
+    elements.versionBadge.textContent = `版本 ${manifest.version}`
     elements.versionText.textContent = `${manifest.name} v${manifest.version}`
   } catch {
     // Keep the static fallback text.
