@@ -1,0 +1,136 @@
+# DataRoost 同步
+
+本文说明 `ext-work-todo` 如何接入 DataRoost 0.2.0（同步协议 v1），以及如何复现同步验收。实现依据：DataRoost `docs/integration-extension.md`、`docs/protocol.md` 与官方 `single-extension` 参考实现的接入模式；SDK 构建产物随扩展本地打包在 `vendor/dataroost-sync.esm.js`。
+
+## 1. 集合与数据模型
+
+| 集合（默认名，可在设置页修改） | 模式 | 内容 |
+| --- | --- | --- |
+| `ext-work-todo.data` | `doc` | 记录 ID 为 `list-<uuid>` 或 `task-<uuid>`，载荷是完整的列表/任务 JSON 文档（`schemaVersion: 1`、`kind: "list" \| "task"`）。 |
+| `ext-work-todo.settings` | `kv` | 键 `defaultPriority`、`reportDraft`、`reportUpdatedAt`；只有用户实际修改过的配置才写入，因此全新安装不会伪造“本地已有数据”。 |
+
+- 数据集合必须为 `doc`、设置集合必须为 `kv`，两者不能同名；集合模式创建后不可修改。
+- 集合名规则：`^[a-z0-9][a-z0-9._-]{0,63}$`。
+- 任务/列表记录不包含 Token。归档任务仍是数据集合中的存活文档；永久删除才会删除文档。删除列表是软删除（`deletedAt`），以保留归档任务的列表名。
+- 冲突副本由 SDK 以 `<原记录 ID>~conflict~<时间戳>-<随机后缀>` 写入同一 `doc` 集合，不会自动成为正式任务或列表。
+
+## 2. 服务端准备
+
+1. 启动 DataRoost（默认 `http://127.0.0.1:8654`），确认 `GET /api/v1/health` 返回 `{"status":"ok",...}`。
+2. 登录管理台，在“集合管理”创建：
+   - `ext-work-todo.data`，模式 `doc`
+   - `ext-work-todo.settings`，模式 `kv`
+3. 在“客户端”新建 Token：类型选“浏览器扩展”，集合权限只勾选以上两个集合（或使用“仅允许指定集合”），并按需设置有效期。
+4. 复制一次性显示的 `dr_...` Token。
+
+Token 只保存在 `chrome.storage.local` 的 `ext-work-todo:dataroost:config` 键。设置页不会回显已保存的 Token；留空保存表示继续沿用旧 Token。
+
+## 3. 后台所有权与本地优先
+
+```text
+Popup / Options（不导入 SDK）
+        │ chrome.runtime.sendMessage
+        ▼
+Background Service Worker（唯一写入者、唯一同步入口）
+        ├─ 本地权威状态 ext-work-todo:state
+        │    lists / tasks / settings / pendingOps / conflicts / issues
+        ├─ 待投影日志 pendingOps（本地变更 → SDK 本地集合）
+        ├─ createClient(doc 集合) + createSyncedStorage(kv 集合)
+        │    SDK 状态保存在 dataroost:ext-work-todo-{data|settings}-<指纹>:state
+        └─ chrome.alarms 周期任务 + 防抖 + 手动同步
+        ▼
+DataRoost 同步 API
+```
+
+**为什么有本地权威状态？** SDK 的 `createClient` / `createSyncedStorage` 创建时会请求服务端 `/meta`。Service Worker 在离线时被唤醒后无法创建客户端，如果业务读取依赖 SDK，离线本地功能将不可用。因此：
+
+1. 所有业务写入先原子更新 `ext-work-todo:state` 并记录 `pendingOps`（同一 `chrome.storage.local.set`）。
+2. 后台串行队列随后把 `pendingOps` 投影进 SDK 本地集合（`put/delete`、`setItem/removeItem`），SDK 负责持久化 outbox 与网络推送；投影成功后从 `pendingOps` 删除。
+3. 同步完成后，后台从 SDK 存活文档与 KV 条目重建本地业务数据与冲突列表。此时 `pendingOps` 必为空，且命令与同步共用同一串行队列，不会覆盖尚未投影的本地写入。
+4. Service Worker 被回收或离线时，未投影操作留在 `pendingOps`，SDK 自己的 outbox 留在其 `dataroost:` 状态键中；恢复后继续完成。
+
+**命名空间隔离**：SDK 适配器名由 `baseUrl + 数据集合名 + 设置集合名` 的 FNV-1a 指纹决定。修改服务地址或集合名会使用全新的 SDK 状态，并把当前本地数据作为新连接的首批数据（旧服务器集合不会被删除）；旧命名空间的适配器状态在保存时清理。
+
+**同步触发**
+
+- `chrome.runtime.onInstalled` / `chrome.runtime.onStartup`：确保 alarm；已配置时触发同步。
+- `chrome.alarms` 周期任务 `ext-work-todo:periodic-sync`：可选 30 秒 / 1 / 5 / 15 / 30 分钟；每次定时触发先增加 `timerSyncCount` 与 `lastTimerSyncAt`。
+- 业务数据变化：命令完成后 900ms 防抖触发。
+- 手动“立即同步”。
+- 不使用 `setInterval`，所有监听器在 Service Worker 顶层同步注册。
+
+状态流程（`ext-work-todo:dataroost:status`，不含 Token）：
+
+```text
+unconfigured → idle → syncing → synced
+                          ├→ offline（网络错误，自动重试）
+                          ├→ needs_strategy（等待用户选择，不自动重试）
+                          ├→ auth_error（清空缓存的 SDK 客户端，保存新 Token 后恢复）
+                          ├→ permission_missing（主机权限缺失）
+                          ├→ blocked（forbidden / collection_mode_mismatch / protocol_mismatch）
+                          └→ error（其他错误）
+```
+
+`auth_error / permission_missing / blocked / needs_strategy` 状态下周期同步不会反复无效重试；手动同步或重新保存配置可以重新尝试。
+
+## 4. 首次接入
+
+全新本地状态没有任何列表/任务/设置键，首次配置时如果服务器已有数据，会直接拉取，不会要求选择策略。
+
+当本地与服务器都已有数据时：
+
+1. 后台按集合调用 `initialize()`，捕获 `strategy_required`，状态变为 `needs_strategy`。
+2. 设置页显示“首次接入：请选择处理方式”，在用户选择前不改动任何一侧；等待期间本地仍可继续使用，新修改留在 `pendingOps`。
+3. **合并（推荐）**：`initialize({ strategy: 'merge' })`；两侧数据保留，同一记录双方都有修改时由 SDK 生成冲突副本。
+4. **以服务器为准**：点击后弹出二次确认对话框，必须勾选“我已知晓：本地同步数据将被丢弃，并以服务器为准”才能确认；执行 `initialize({ strategy: 'server-wins' })` 后，本地同步集合的数据和待推送修改会被丢弃，本地状态从服务器快照重建。
+
+选择策略前会先把 `pendingOps` 投影到尚未初始化的 SDK 本地集合，因此等待期间的本地修改也会参与 `merge`（或在 `server-wins` 时按提示丢弃）。
+
+## 5. 冲突与错误处理
+
+| 情况 | SDK 行为 / 扩展处理 |
+| --- | --- |
+| `doc` 冲突 / `deleted_conflict` | SDK 把本地意图保存为新 ID 的冲突副本并上传，原记录采用服务器状态；扩展把副本显示在设置页“冲突副本与同步问题”并让 Popup 显示提示条。用户可“导入为新任务/列表”（新 ID、活动状态；不存在原列表时回退到第一个活动列表，必要时建“收件箱”）或“删除副本”（同步删除服务器副本）。 |
+| `kv` 冲突 / superseded | 按最后写入者生效；同步后以 SDK 结果重建 `settings`，不生成冲突副本。 |
+| `resync_required` | SDK 自动全量重同步并保留本地待推送意图（`doc` 冲突可能生成冲突副本）；状态摘要显示 `resynced: true`。 |
+| `auth_error`（401，Token 无效/过期/吊销/轮换） | `sanitizeError` 生成友好提示，清空进程内 SDK 客户端缓存，状态变为 `auth_error`；本地功能继续可用，保存新 Token 后重新创建客户端并补齐 `pendingOps`。 |
+| `forbidden`（403） | 状态 `blocked`，提示检查集合白名单；不会自动重试。 |
+| `collection_mode_mismatch` | 状态 `blocked`，提示数据集合必须为 `doc`、设置集合必须为 `kv`。 |
+| `protocol_mismatch` | 状态 `blocked`，提示内置 SDK 与服务端协议不兼容。 |
+| 主机权限缺失 | 后台在创建 SDK 前用 `chrome.permissions.contains` 校验该 origin；缺失时状态 `permission_missing`、不发起请求。设置页保存自定义地址时通过 `chrome.permissions.request` 申请精确 origin，拒绝则配置不保存并提示，本地功能不受影响。 |
+| 离线 / 网络错误 | 状态 `offline`，保留 `pendingOps` 与 SDK outbox；周期 alarm 或手动同步自动补齐。 |
+| 单条 `invalid_payload` / `payload_too_large`（非重试） | SDK 把该条标为 failed 并发出 error 事件；扩展把可读说明与记录 ID 写入“同步问题”列表，状态保留 `lastError` 与 `failedCount`，提供“重试失败记录”。修正任务内容后重新保存会替换待推送载荷。 |
+| 集合中的未知/无效文档 | 不删除服务器记录；不导入业务状态，在“同步问题”中列为 `unknown_record` / `invalid_record`；孤立任务（列表不存在）保留并提示 `orphan_task`。 |
+
+错误消息在写入状态或展示前会移除 Token 模式与已配置 Token 的原值。
+
+## 6. 验证清单与对应测试
+
+| 接入指南第 6 节条目 | 自动化/手工验证 |
+| --- | --- |
+| 1. 加载已解压扩展 | `npm run test:e2e` 与 `tests/sync/run.mjs` 均用 Playwright 自带 Chromium 以 `--load-extension` 加载仓库目录；页面捕获 0 个 console error / page error。 |
+| 2. 保存配置并拉取/创建集合 | `tests/sync/run.mjs` A 首次保存 → `synced`；B 首次保存后无需额外操作即看到 A 推送的任务。 |
+| 3. 本地写入并出现在服务端 | A 新增任务后直接通过独立 SDK 客户端读取服务端记录校验；后续多步同样校验。 |
+| 4. 断网修改、恢复后补齐 | A `context.setOffline(true)` 后新增/修改任务，状态 `offline`、服务端无变化；关闭整个浏览器后重新打开同一 profile，恢复在线并同步，任务到达服务端。 |
+| 5. 等待一个周期确认定时触发 | A 与 B 均设为 30 秒；B 新增任务后不在 A 点击任何按钮，等待 `timerSyncCount ≥ 1` 且任务自动出现（测试超时 70 秒）。 |
+| 6. 另一端修改、冲突副本处理 | A 离线改标题、B 在线改同一任务并同步；A 恢复同步后原记录为 B 版本，生成冲突副本；设置页显示副本名称，点击“导入为新任务”后两端与服务端均有新任务且副本被删除。 |
+| 7. Token 吊销/轮换提示 | 先用无效 Token 自动验证 `auth_error`、提示与恢复；测试结束后由 Token 管理员在管理台吊销测试 Token，再执行 `node tests/sync/run.mjs --auth-only` 验证真实吊销。 |
+| 8. Service Worker 无异常、存储无泄漏 | 页面错误捕获为 0；`tests/sync/run.mjs` 扫描 `chrome.storage.local` 全部键，断言 Token 只出现在 `ext-work-todo:dataroost:config`，且在状态、业务状态、Options/Popup DOM 中不存在。 |
+
+说明：`chrome.storage.local` 中专用配置键保存 Token 是后台被唤醒后认证所必需的（接入指南第 4.1 节），“无明文 Token 泄漏”在本项目中指不泄漏到其他存储键、同步状态、页面 DOM、日志、导出文件或仓库。
+
+## 7. 手工配置步骤（PopUp + Options）
+
+1. `chrome://extensions` 开启开发者模式 → 加载已解压的扩展程序 → 选择仓库目录。
+2. 扩展会自动打开设置页。填写 Token，保持默认地址与集合名，点击“保存并连接”。
+3. 如需自定义服务地址：必须是仅含协议、主机、端口的 origin（例如 `https://dataroost.example.com`），不能包含路径、查询串或账号密码。保存时在浏览器弹出的权限提示中允许对应来源；使用非本机 `http://` 时会显示明文传输警告。
+4. 保存成功后设置页状态显示“已同步”，`待同步 0 条`，定时同步次数随周期增长。
+5. 若状态为“待选择接入策略”，在“首次接入”卡片中选择“合并两边数据”或经二次确认的“以服务器为准”。
+6. 在 Popup 中新增/编辑任务，等待自动同步或到设置页点击“立即同步”；另一端（另一个浏览器 profile 或管理台）应看到变化。
+7. 要清除测试数据，可在管理台删除两个测试集合中的记录；扩展端重新配置前请确认保留策略。
+
+## 8. 已知验证边界
+
+- 没有可用的真实 DataRoost 服务或 Token 时，`npm run test:sync` 无法运行；CI 只运行不依赖服务的校验、单元测试、E2E 与打包。
+- `payload_too_large` 需要超过 512 KiB 的合法 JSON 记录才能由服务端触发；UI 的文本上限低于该阈值，因此该分支通过代码路径与错误映射实现，未作为自动化用例实测。
+- 墓碑清理水位线推进触发的 `resync_required` 依赖服务端保留期/维护任务；自动化测试通过把本地集合游标置于服务端 head 之后来触发同一 `resync_required` 全量重同步流程。

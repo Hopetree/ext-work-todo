@@ -1,0 +1,152 @@
+# ext-work-todo
+
+`ext-work-todo` 是一个本地优先的 Manifest V3 浏览器扩展：在一个紧凑的 Popup 中管理多个任务列表、任务进度、归档与周报，并可选接入 DataRoost 完成多端双向同步。
+
+- **本地优先**：不配置 DataRoost 也能完整使用全部 TODO 功能。
+- **运行时零依赖**：原生 HTML / CSS / ES Modules，不需要打包或编译即可加载。
+- **DataRoost 同步**：同步逻辑、`chrome.alarms` 与 SDK 客户端全部位于后台 Service Worker；Popup 与 Options 只通过 `chrome.runtime.sendMessage` 与后台通信。
+- **开源**：MIT License。
+
+## 功能
+
+- **列表管理**：创建、切换、重命名、删除多个列表；删除列表时，其下任务自动归档而不是永久删除；列表可拖拽排序（聚焦把手后也可用 `Alt + ↑/↓`），顺序自动保存。
+- **新建任务**：在当前列表输入标题回车创建；默认优先级来自设置项（高 / 中 / 低），默认截止日期为当周周五；新任务排在当前分组最前。
+- **编辑任务**：标题、所属列表、优先级、截止日期、标签、备注与进度；移动任务到其他列表时放在目标列表最前。
+- **进度与完成**：0–100 整数进度；进度调到 100 自动标记完成，调低自动恢复未完成；完成勾选设为 100%，取消完成设为 0%。
+- **挂起**：可挂起或取消挂起；挂起任务排在同组未挂起任务之后，且不进入周报。
+- **任务排序**：严格按 `未完成 → 未挂起 → 手动顺序 → 优先级高到低 → 更新时间倒序` 排列。拖拽只在同一“完成 / 挂起”分组内生效；跨分组请切换完成或挂起状态。
+- **归档管理**：集中查看所有归档任务，支持搜索、按列表筛选、单条/批量还原（可选择还原到哪个列表）、单条/批量永久删除，以及导出当前筛选结果为 CSV。
+- **搜索与筛选**：搜索实时匹配标题和备注；按优先级、完成状态、归档状态、挂起状态、标签（多选取交集）组合筛选，默认只显示未归档任务，可一键清除全部条件。
+- **周报**：按列表分组生成“本周工作”（任务标题 + 进度百分比），不包含已归档和已挂起任务；可编辑、重新生成并一键复制。草稿会保存并同步。
+- **DataRoost 同步**：见 [docs/dataroost.md](docs/dataroost.md)。支持首次接入冲突选择、冲突副本处理、离线队列、周期同步、Token 失效提示与权限缺失降级。
+
+## 安装
+
+### 使用 Release 包
+
+1. 从 GitHub Releases 下载 `ext-work-todo-v<version>.zip`。
+2. 解压到一个固定目录（压缩包根目录就是 `manifest.json`）。
+3. 打开 Chromium 系浏览器（Chrome / Edge，版本 ≥ 120）的 `chrome://extensions`，开启“开发者模式”。
+4. 点击“加载已解压的扩展程序”，选择解压后的目录。
+5. 点击工具栏图标即可打开 Popup；首次安装会自动打开设置页引导配置（不配置也可直接使用）。
+
+### 从源码加载
+
+仓库根目录本身就是可加载的扩展目录，无需构建：
+
+1. 克隆仓库。
+2. 在 `chrome://extensions` 中选择“加载已解压的扩展程序”，选中仓库根目录。
+
+## 使用说明
+
+- 首次没有列表时，直接在上方输入标题回车会自动创建“收件箱”；也可以先在左侧新建列表。
+- 点击任务标题、百分比或“编辑”打开编辑对话框；勾选框切换完成状态。
+- 删除列表会把该列表中未归档的任务自动归档（任务不会丢失）；归档任务可在“已归档”中还原或永久删除。
+- 归档页的“还原到”默认为“原列表（不可用时回默认）”：若原列表已删除，会还原到第一个活动列表；没有任何活动列表时会自动创建“收件箱”。
+- 周报草稿在编辑后自动保存；点击“重新生成”会用当前任务覆盖草稿（有手动内容时会先确认）。
+- 顶部的同步状态胶囊与提示条会显示未配置、同步中、离线、待选择接入策略、Token 失效、权限缺失、冲突副本等情况；点击可打开设置页。
+
+### 默认行为与边界
+
+| 项目 | 行为 |
+| --- | --- |
+| 周与默认截止日 | 周一至周日为一周；默认截止日为当周周五（本地时区）。截止日期必填。 |
+| 新任务顺序 | 在当前列表所有任务的最小手动序号之前插入，因此在同一分组中最先显示。 |
+| 优先级与手动顺序 | 按给定排序键字面实现：手动顺序优先于优先级。同一分组内手动序号唯一后，改优先级通常不会移动任务；优先级同时用于筛选、展示以及序号相同时的次级排序。 |
+| 标签筛选 | 多选时要求任务同时包含所有所选标签（AND）；标签按大小写不敏感去重。 |
+| 归档状态筛选 | 默认“未归档”；切到“已归档 / 全部”时主列表也会显示归档任务（只读，可还原）。 |
+| 列表删除 | 软删除列表记录以保留归档任务的列表名；同名的后续列表是新的记录。 |
+| 永久删除 | 仅允许删除已归档任务；活动任务必须先归档。 |
+| 周报范围 | 所有活动列表中未归档、未挂起的任务（含已完成），不受搜索和筛选影响；空列表不输出。 |
+| CSV | 导出归档页当前筛选结果；UTF-8 BOM、CRLF、RFC 4180 引号转义，并对以 `= + - @` 开头的文本做公式注入防护。 |
+| 文本上限 | 标题 200 字符、列表名 80 字符、备注 20000 字符、标签 20 个且每个 40 字符、周报草稿 200000 字符。 |
+
+## DataRoost 配置摘要
+
+完整步骤、集合模式、冲突语义与验证清单见 [docs/dataroost.md](docs/dataroost.md)。
+
+1. 在 DataRoost 管理台创建（或确认已存在）两个专用集合：
+   - `ext-work-todo.data`（`doc` 模式）：列表与任务文档；
+   - `ext-work-todo.settings`（`kv` 模式）：默认优先级、周报草稿。
+2. 在“客户端”创建一个类型为“浏览器扩展”的 Token，集合白名单只勾选上述两个集合。
+3. 打开扩展设置页，保持默认服务地址 `http://127.0.0.1:8654`（或填写实际 origin），填入 Token 并保存。
+4. 首次接入时若本地与服务器都已有数据，扩展会停在“待选择接入策略”，必须显式选择：
+   - **合并（推荐）**：保留两侧数据；同一条记录的修改冲突会生成冲突副本，不会静默覆盖；
+   - **以服务器为准**：二次确认后丢弃本地同步数据并采用服务器快照。
+5. 如果服务地址不是默认的 `http://127.0.0.1:8654`，保存时浏览器会请求访问该精确 origin 的主机权限；拒绝后配置不会启用，本地功能不受影响。
+
+> `ext-work-todo.settings` 与 `ext-work-todo.data` 必须是两个不同的集合名。修改服务地址或集合名会创建新的同步命名空间，并把当前本地数据作为新连接的首批数据参与首次接入，不会删除旧集合中的服务器数据。
+
+## 权限与隐私
+
+| 权限 | 用途 |
+| --- | --- |
+| `storage` | 在 `chrome.storage.local` 保存任务、设置、同步配置与 SDK 状态。 |
+| `alarms` | 周期同步；最小 30 秒（Chrome 120+），被回收的 Service Worker 可被定时唤醒。 |
+| `http://127.0.0.1:8654/*` | 仅用于连接默认 DataRoost 服务。 |
+| 可选 `http://*/*`、`https://*/*` | 仅在用户保存自定义 DataRoost 地址时，按**精确 origin** 运行时申请；安装时不授予、不访问。 |
+
+- 无遥测、无统计、无远程代码，不加载任何远程脚本；扩展 CSP 仅允许 `'self'`。
+- 只有在用户配置 DataRoost 后才会访问所填服务地址；未配置时只读写本地存储。
+- Token 只保存在本机 `chrome.storage.local` 的 `ext-work-todo:dataroost:config` 专用键中；不会回显到页面、状态摘要、日志、导出文件或仓库。Token 有效期间该键为明文存储（这是后台被唤醒后向 DataRoost 认证所必需），请保护浏览器配置文件，并在测试后吊销一次性 Token。
+- 非本机地址使用明文 `http://` 时，设置页会提示 Token 与数据将明文传输，建议使用 HTTPS。
+
+## 开发与测试
+
+要求：Node.js ≥ 22、Python 3（仅用于 ZIP 打包，只用标准库）、Playwright Chromium。
+
+```bash
+npm ci
+npx playwright install chromium
+
+npm run lint          # ESLint
+npm run test:unit     # node:test 纯函数测试
+npm run test:e2e      # Playwright 加载真实扩展的端到端测试
+npm run validate      # 权限/CSP/密钥/SDK 固定校验等静态检查
+npm run package       # 生成 dist/ext-work-todo-v<version>.zip
+npm run verify        # lint + unit + validate
+```
+
+真实 DataRoost 同步验收需要本机可访问的 DataRoost 服务和一次性测试 Token：
+
+```bash
+DR_TOKEN_FILE=/absolute/path/to/test.token npm run test:sync
+# Token 被吊销后，再验证 auth_error 流程：
+DR_TOKEN_FILE=/absolute/path/to/revoked.token node tests/sync/run.mjs --auth-only
+```
+
+`tests/sync/run.mjs` 会清空 Token 允许的两个**测试集合**中的记录，切勿指向包含真实数据的集合。它验证真实的推送/拉取、30 秒周期 alarm、离线修改与浏览器重启恢复、冲突副本导入、`resync_required`、`strategy_required` 的两种策略、无效 Token 与权限缺失降级，以及 Token 不泄漏到其他存储键或页面。
+
+CI（`.github/workflows/ci.yml`）在 `push` / `pull_request` 上运行静态校验、单元测试、E2E，并打包上传 artifact；推送 `v*` tag 时校验 tag 与 `manifest.json` 版本一致，然后创建 GitHub Release 并上传 ZIP。同步测试需要真实 DataRoost，不在 CI 中运行。
+
+## 设计说明
+
+- `src/domain.js`：纯规则（命令、排序、筛选、周报、CSV、文档映射），不依赖浏览器 API。
+- `src/config.js`：DataRoost 配置校验、origin 规范化与连接指纹。
+- `src/sync-core.js`：待投影日志、状态规范化、从 SDK 副本重建本地数据、冲突/问题提取。
+- `background.js`：唯一的数据写入者与同步所有者；命令队列串行处理命令与同步；所有监听器在顶层注册。
+- `popup.js` / `options.js`：只读快照、通过消息提交命令/配置；不导入 SDK。
+- 本地权威状态存放在 `ext-work-todo:state`。配置 DataRoost 后，业务变更先写入本地状态与待投影日志，再投影到 SDK 的本地集合/outbox，由 SDK 负责推送、重试、游标与重同步；同步完成后从 SDK 存活文档重建业务状态。这样即使 Service Worker 在离线时被回收、SDK 客户端暂时无法创建，本地功能仍可用且修改不会丢失。
+- 同步器命名空间由 `baseUrl + 数据集合名 + 设置集合名` 的指纹隔离；更换目标不会复用旧服务器的游标。
+
+更多细节见 [docs/dataroost.md](docs/dataroost.md)。
+
+## 已知限制
+
+- 仅面向 Chromium 系浏览器 MV3（Chrome / Edge ≥ 120）；未针对 Firefox / Safari 验证（alarm 最小周期与后台模型不同）。
+- 单设备内列表/任务顺序为手动维护；多设备同时修改同一条记录时由 DataRoost 生成冲突副本并交由用户处理，不做字段级自动合并。
+- 数据格式目前为 schema version 1，尚无旧版本迁移逻辑。
+- 自定义服务地址需要保存时授权对应 origin；授权被浏览器撤销后同步会停在 `permission_missing`，重新保存配置即可再次申请。
+- 30 秒周期依赖 Chrome 120+；更旧内核会被浏览器钳制到 ≥ 1 分钟，因此 manifest 声明 `minimum_chrome_version: 120`。
+
+## 贡献与安全
+
+- 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 安全策略：[SECURITY.md](SECURITY.md)
+- 行为准则：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- 变更记录：[CHANGELOG.md](CHANGELOG.md)
+- 第三方声明：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+
+## License
+
+[MIT](LICENSE) © 2026 ext-work-todo contributors.
