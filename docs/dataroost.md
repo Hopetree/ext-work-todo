@@ -54,7 +54,7 @@ DataRoost 同步 API
 **同步触发**
 
 - `chrome.runtime.onInstalled` / `chrome.runtime.onStartup`：确保 alarm；已配置时触发同步。
-- `chrome.alarms` 周期任务 `ext-work-todo:periodic-sync`：可选 30 秒 / 1 / 5 / 15 / 30 分钟；每次定时触发先增加 `timerSyncCount` 与 `lastTimerSyncAt`。
+- `chrome.alarms` 周期任务 `ext-work-todo:periodic-sync`：在设置页手动输入间隔（0.5–60 分钟，默认 1 分钟；Chrome 120+ 最小 0.5 分钟）；每次定时触发先增加 `timerSyncCount` 与 `lastTimerSyncAt`。
 - 业务数据变化：命令完成后 900ms 防抖触发。
 - 手动“立即同步”。
 - 不使用 `setInterval`，所有监听器在 Service Worker 顶层同步注册。

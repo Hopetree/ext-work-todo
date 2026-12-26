@@ -286,7 +286,7 @@ async function pickCustomOption(page, selectId, value) {
 async function saveConfigUi(app, page, { tokenValue, interval = 0.5, customBaseUrl = null } = {}) {
   if (customBaseUrl) await page.locator('#base-url').fill(customBaseUrl)
   if (tokenValue !== undefined) await page.locator('#token').fill(tokenValue)
-  await pickCustomOption(page, 'interval', String(interval))
+  await page.locator('#interval').fill(String(interval))
   const before = await getStatus(app)
   await page.locator('#save-config-btn').click()
   const deadline = Date.now() + 25_000

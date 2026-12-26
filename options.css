@@ -392,6 +392,57 @@ code {
   min-width: 190px;
 }
 
+.input-with-unit {
+  display: flex;
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: var(--surface-2);
+  transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
+}
+
+.input-with-unit:hover {
+  background: #f3f5fa;
+}
+
+.input-with-unit:focus-within {
+  background: var(--surface);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.12);
+}
+
+.field .input-with-unit input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: 11px 0 0 11px;
+  background: transparent;
+  box-shadow: none;
+  padding: 9px 6px 9px 11px;
+}
+
+.field .input-with-unit input:hover,
+.field .input-with-unit input:focus {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.input-unit {
+  flex: 0 0 auto;
+  padding: 0 12px 0 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.input-with-unit input::-webkit-inner-spin-button,
+.input-with-unit input::-webkit-outer-spin-button {
+  opacity: 0.55;
+}
+
 .hint {
   margin: 0;
   color: var(--muted);

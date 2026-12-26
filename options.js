@@ -3,6 +3,7 @@ import {
   hostPermissionPattern,
   isInsecureRemoteBaseUrl,
   normalizeBaseUrl,
+  validateInterval,
 } from './src/config.js'
 import { effectiveDefaultPriority } from './src/domain.js'
 import { MSG, clear, formatDateTime, h, send, sendCommand, showToast } from './src/ui-shared.js'
@@ -348,6 +349,14 @@ async function saveConfig(event) {
     elements.token.focus()
     return
   }
+  let intervalMinutes
+  try {
+    intervalMinutes = validateInterval(elements.interval.value)
+  } catch (error) {
+    showConfigError(error.message)
+    elements.interval.focus()
+    return
+  }
 
   // chrome.permissions.request must run directly from the user's submit gesture.
   let granted = false
@@ -373,7 +382,7 @@ async function saveConfig(event) {
         token,
         dataCollection: elements.dataCollection.value.trim(),
         settingsCollection: elements.settingsCollection.value.trim(),
-        intervalMinutes: Number(elements.interval.value),
+        intervalMinutes,
       },
     })
     formDirty = false

@@ -116,13 +116,22 @@
 
               <label class="field">
                 <span>周期同步间隔</span>
-                <select id="interval">
-                  <option value="0.5">30 秒（Chrome 120+ 最小值）</option>
-                  <option value="1">1 分钟</option>
-                  <option value="5">5 分钟</option>
-                  <option value="15">15 分钟</option>
-                  <option value="30">30 分钟</option>
-                </select>
+                <div class="input-with-unit">
+                  <input
+                    id="interval"
+                    type="number"
+                    inputmode="decimal"
+                    min="0.5"
+                    max="60"
+                    step="0.5"
+                    placeholder="1"
+                    autocomplete="off"
+                    aria-describedby="interval-help"
+                    required
+                  />
+                  <span class="input-unit">分钟</span>
+                </div>
+                <small id="interval-help">手动输入 0.5–60 分钟；Chrome 120+ 最小 30 秒（即 0.5 分钟）。</small>
               </label>
 
               <div class="field field-note">

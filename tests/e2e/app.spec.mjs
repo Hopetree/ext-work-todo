@@ -347,10 +347,14 @@ test('reorders lists by drag and persists order; options default priority affect
   await expect(options.locator('#version-badge')).toHaveText(`版本 ${manifestVersion}`)
   await expect(options.locator('#version-text')).toHaveText(`ext-work-todo v${manifestVersion}`)
 
-  // Options form selects use the same custom component and update the underlying native select.
-  await pickOption(options, 'interval', '5')
-  await expect(options.locator('#interval-button')).toContainText('5 分钟')
-  await expect(options.locator('#interval')).toHaveValue('5')
+  // The periodic sync interval is a manually typed number with a visible "分钟" unit.
+  const intervalInput = options.locator('#interval')
+  await expect(intervalInput).toHaveAttribute('type', 'number')
+  await expect(intervalInput).toHaveAttribute('min', '0.5')
+  await expect(intervalInput).toHaveAttribute('max', '60')
+  await expect(options.locator('.input-with-unit .input-unit')).toHaveText('分钟')
+  await intervalInput.fill('12.5')
+  await expect(intervalInput).toHaveValue('12.5')
 
   await pickOption(options, 'default-priority', 'high')
   await expect(options.locator('#toast')).toContainText('默认优先级已保存')
