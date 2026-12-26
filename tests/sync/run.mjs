@@ -406,7 +406,7 @@ async function scenarioCoreAndTimer() {
     { timeout: 15_000, label: 'server to receive 周期同步验证' },
   )
 
-  // No button is clicked in A: wait for the 1-minute alarm to pull B's task and count the timer tick.
+  // No button is clicked in A: wait for the 1-minute alarm to pull B's task and update local timer status.
   const timerStart = Date.now()
   const timerStatus = await waitFor(
     a,
@@ -425,19 +425,15 @@ async function scenarioCoreAndTimer() {
     'periodic alarm synced without any click',
     `timerSyncCount=${timerStatus.timerSyncCount}, lastTimerSyncAt=${timerStatus.lastTimerSyncAt}, waited ≈${elapsedSeconds}s`,
   )
-  const heartbeat = await waitFor(
-    a,
-    async () => {
-      const snapshot = await serverSnapshot()
-      return snapshot.kv.syncCount === String(timerStatus.timerSyncCount) && snapshot.kv.lastTimerTick
-        ? snapshot
-        : false
-    },
-    { timeout: 10_000, label: 'timer heartbeat keys in settings KV' },
-  )
+
+  // Timer sync must stay read-only when there is no business change: no heartbeat keys or empty writes.
+  const afterTimer = await serverSnapshot()
+  assert.equal(afterTimer.kv.syncCount, undefined)
+  assert.equal(afterTimer.kv.lastTimerTick, undefined)
+  assert.deepEqual(Object.keys(afterTimer.kv).sort(), ['defaultPriority'])
   pass(
-    'timer tick heartbeat written to settings KV and synced',
-    `syncCount=${heartbeat.kv.syncCount}, lastTimerTick=${heartbeat.kv.lastTimerTick}`,
+    'periodic alarm pushed no diagnostic heartbeat or empty KV writes',
+    `server settings keys=${Object.keys(afterTimer.kv).join(', ')}`,
   )
   return { a, popupA, optionsA, b, popupB, optionsB }
 }

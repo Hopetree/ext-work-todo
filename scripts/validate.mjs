@@ -160,6 +160,10 @@ for (const relative of pageSources) {
   )
 }
 check(/chrome\.runtime\.sendMessage/.test(read('src/ui-shared.js')), 'extension pages use chrome.runtime.sendMessage')
+check(
+  !/['"](?:syncCount|lastTimerTick)['"]/.test(read('background.js')),
+  'background does not write or push legacy timer heartbeat keys',
+)
 check(/addEventListener\(['"]onMessage['"]/.test(read('background.js')) || /onMessage\.addListener/.test(read('background.js')), 'background handles runtime messages')
 check(/chrome\.alarms\s*\.\s*onAlarm\.addListener/.test(read('background.js')), 'background registers chrome.alarms.onAlarm at top level')
 check(/createClient\s*\(/.test(read('background.js')) && /createSyncedStorage\s*\(/.test(read('background.js')), 'SDK clients are created in the background worker')

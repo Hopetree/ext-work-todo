@@ -11,8 +11,13 @@ export const DEFAULT_PRIORITY = 'medium'
 export const DEFAULT_LIST_NAME = '收件箱'
 export const DEFAULT_PROJECT_NAME = '工作待办'
 export const SETTING_KEYS = Object.freeze(['defaultPriority', 'projectName', 'reportDraft', 'reportUpdatedAt'])
-/** Diagnostic KV keys written on each timer tick; ignored when restoring business settings. */
-export const SYNC_HEARTBEAT_KEYS = Object.freeze(['syncCount', 'lastTimerTick'])
+/**
+ * Legacy diagnostic KV keys written by older extension versions on each timer
+ * tick. New versions never write or push them; they stay ignored when reading
+ * existing servers so they cannot surface as business settings/issues or enter
+ * JSON backups.
+ */
+export const LEGACY_SYNC_HEARTBEAT_KEYS = Object.freeze(['syncCount', 'lastTimerTick'])
 export const REPORT_TITLE = '本周工作'
 export const BACKUP_FORMAT = 'ext-work-todo-backup'
 export const BACKUP_SCHEMA_VERSION = 1
@@ -1354,7 +1359,7 @@ export function normalizeSettingsEntries(entries) {
   for (const entry of map) {
     const key = Array.isArray(entry) ? entry[0] : entry?.key
     const value = Array.isArray(entry) ? entry[1] : entry?.value
-    if (SYNC_HEARTBEAT_KEYS.includes(key)) continue
+    if (LEGACY_SYNC_HEARTBEAT_KEYS.includes(key)) continue
     if (!SETTING_KEYS.includes(key)) {
       unknown.push(String(key))
       continue

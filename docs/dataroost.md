@@ -22,9 +22,9 @@ Token、DataRoost 配置、SDK 状态与 outbox 都持久化在 `chrome.storage.
 | 首次接入 / 初始化同步 | 保存配置后，SDK 集合尚未初始化 | `config` | 先投影本地 `pendingOps`，再执行 `initialize()` 确保集合；仅一侧有数据时自动拉取或上传；两侧都有数据时停在 `needs_strategy` | 选择 `merge` 或 `server-wins` 后立即完成初始化并执行普通同步 |
 | 保存配置后同步 | 保存 DataRoost 配置（地址、Token、集合、间隔） | `config` | 重建 SDK 客户端与 alarm；同目标仅修改 Token/间隔时保留本地队列；地址或集合名变化时切换新的 SDK 命名空间，并把当前本地业务数据作为新连接的首批数据重新接入 | 校验失败或主机权限被拒绝时不保存、不触发 |
 | 安装 / 浏览器启动同步 | 扩展安装完成或浏览器启动 | `install` / `startup` | 确保周期 alarm；已配置且不处于终止状态时执行一轮普通同步，拉取远端更新并补齐本地 outbox | `auth_error / blocked / permission_missing / needs_strategy` 状态下跳过 |
-| 周期定时同步 | `chrome.alarms` 到达所选间隔（`1 / 5 / 15 / 30 / 60` 分钟） | `timer`；`timerSyncCount + 1` | 先更新本地 `timerSyncCount` / `lastTimerSyncAt`，再把 `syncCount` 与 `lastTimerTick` 写入 settings KV 后参与本轮同步；因此**即使业务数据没有变化，也会真实推送这两个心跳键** | 不依赖常驻内存，Service Worker 被回收后由 alarm 唤醒 |
+| 周期定时同步 | `chrome.alarms` 到达所选间隔（`1 / 5 / 15 / 30 / 60` 分钟） | `timer`；`timerSyncCount + 1` | 只更新本地状态 `timerSyncCount` / `lastTimerSyncAt` 后参与本轮同步；**不写入或推送任何心跳/诊断数据**，无业务变更时只拉取远端变化，不产生服务端写入或游标推进 | 不依赖常驻内存，Service Worker 被回收后由 alarm 唤醒 |
 | 数据变更防抖同步 | 任意本地业务命令完成（新增/编辑任务、设置、归档、导入等） | `change` | 900ms 防抖后执行一轮普通同步：把 `pendingOps`/SDK outbox 推送到服务端并拉取远端更新；连续多次修改合并触发 | 未配置 DataRoost 时不排队；SW 在防抖期间被回收时数据仍持久化，由后续 alarm/启动/手动同步补齐 |
-| 手动同步 | 点击 Options 页“立即同步” | `manual` | 立即执行一轮普通同步，不增加定时计数、不写心跳；若 outbox 为空且远端无变化，只做集合同步探测，不发送业务推送 | 未配置或正在同步时按钮不可用 |
+| 手动同步 | 点击 Options 页“立即同步” | `manual` | 立即执行一轮普通同步，不增加本地定时计数；若 outbox 为空且远端无变化，只做集合同步探测，不发送业务推送 | 未配置或正在同步时按钮不可用 |
 | 离线 / Token 恢复后的同步 | 网络恢复后的下一次 alarm、启动或手动同步；或保存新的有效 Token 后 | 沿用当前触发（`timer` / `startup` / `manual` / `config` 等） | 保留的 `pendingOps` 与 SDK outbox 继续补齐；`offline` 解除后从上次游标继续拉取；`auth_error` 保存新 Token 后重新创建客户端并重试 | 没有独立的“网络恢复”事件，依赖周期 alarm、启动、手动或保存配置触发 |
 | 导入 JSON 备份后的同步 | 已配置 DataRoost 时确认导入备份 | 命令完成后触发 `change` 防抖 | 本地业务数据整体替换，差异转为 `pendingOps`：新增/修改→`put`，缺失的旧记录→`delete`，设置→`set/remove`，随后按普通同步推送 | 未配置 DataRoost 时只替换本地数据，不产生网络请求；Token、配置与冲突副本不变 |
 | 刷新状态（非同步） | 点击 Options 页“刷新状态” | 无 | 只重新读取后台快照与 alarm 调度状态并刷新界面 | 不发起同步请求，不修改 `lastSyncAt` 或最近一轮统计 |
@@ -40,7 +40,7 @@ Token、DataRoost 配置、SDK 状态与 outbox 都持久化在 `chrome.storage.
 
 - `merge`（推荐）：保留两侧数据。`doc` 中同一记录双方都有修改且无法直接应用时，服务器版本成为原记录，本地意图生成 `~conflict~` 冲突副本并上传；`kv` 中同一键按最后写入者生效。
 - `server-wins`：需二次确认；丢弃本地同步集合数据与未推送修改，按服务器快照重建本地。服务器数据本身不受影响。
-- “有数据”按集合判断：集合中存在至少一条**存活记录**（`doc` 文档，或 `kv` 键，包含 settings 中的诊断心跳键）；集合已创建但为空不算有数据。
+- “有数据”按集合判断：集合中存在至少一条**存活记录**（`doc` 文档，或 `kv` 键，包括旧版本遗留的诊断键）；集合已创建但为空不算有数据。
 
 ### 1.4 运行期数据更新场景
 
@@ -53,7 +53,7 @@ Token、DataRoost 配置、SDK 状态与 outbox 都持久化在 `chrome.storage.
 | 离线、服务不可用、浏览器或 Service Worker 重启 | 本地读写正常，修改留在 `pendingOps` / SDK outbox，状态 `offline`；恢复后由周期 alarm、手动同步或启动同步补齐，不丢修改 |
 | 本地归档 / 永久删除 / 删除列表 | 归档是任务文档的字段更新；删除列表为软删除（保留 `deletedAt` 元数据，任务自动归档）；永久删除任务或移除设置键会删除对应 SDK 记录/键并同步为服务端删除/墓碑 |
 | 服务端墓碑清理或游标失效 | SDK 收到 `resync_required` 后自动全量重同步，并保留/合并本地待推送意图；结果摘要 `resynced=true`，`doc` 冲突仍可能生成冲突副本 |
-| 周期定时触发 | 更新本地 `timerSyncCount` / `lastTimerSyncAt`，并将 `syncCount` 与 `lastTimerTick` 写入 settings KV 后随本轮同步推送；这两个诊断键不进入业务设置重建或 JSON 备份 |
+| 周期定时触发 | 仅更新本地状态 `timerSyncCount` / `lastTimerSyncAt`；不推送任何心跳键或空写入，无业务变更时只拉取远端变化 |
 | 以服务器为准（`server-wins`） | 本地同步集合的记录、游标与未推送修改被服务器快照替换；随后重建本地业务状态。仅影响本扩展同步数据，不修改 DataRoost 中已有数据 |
 | Token 失效/被吊销、无集合权限、缺少主机权限 | 分别进入 `auth_error` / `blocked` / `permission_missing`，停止自动重试但保留本地数据与队列；按设置页提示更新 Token、集合或权限后继续 |
 
@@ -62,7 +62,7 @@ Token、DataRoost 配置、SDK 状态与 outbox 都持久化在 `chrome.storage.
 | 集合（默认名，可在设置页修改） | 模式 | 内容 |
 | --- | --- | --- |
 | `ext-work-todo.data` | `doc` | 记录 ID 固定为 `<类型前缀>-<唯一后缀>`：列表 `list-<uuid>`、任务 `task-<uuid>`；载荷是完整的列表/任务 JSON 文档（`schemaVersion: 1`、`kind: "list" \| "task"`）。 |
-| `ext-work-todo.settings` | `kv` | 业务键 `defaultPriority`、`projectName`、`reportDraft`、`reportUpdatedAt`；只有用户实际修改过的配置才写入。另有诊断键 `syncCount`、`lastTimerTick`，仅由定时同步心跳写入，不属于业务设置，也不进入 JSON 备份。 |
+| `ext-work-todo.settings` | `kv` | 业务键 `defaultPriority`、`projectName`、`reportDraft`、`reportUpdatedAt`；只有用户实际修改过的配置才写入。旧版本曾写入的诊断键 `syncCount`、`lastTimerTick` 仅做兼容忽略，不再写入或推送，也不进入 JSON 备份。 |
 
 - 数据集合必须为 `doc`、设置集合必须为 `kv`，两者不能同名；集合模式创建后不可修改。
 - 集合名规则：`^[a-z0-9][a-z0-9._-]{0,63}$`。
@@ -119,7 +119,7 @@ DataRoost 同步 API
 **同步触发**
 
 - `chrome.runtime.onInstalled` / `chrome.runtime.onStartup`：确保 alarm；已配置时触发同步。
-- `chrome.alarms` 周期任务 `ext-work-todo:periodic-sync`：在设置页通过下拉选择间隔（1 / 5 / 15 / 30 / 60 分钟，默认 1 分钟）；每次定时触发先增加 `timerSyncCount` 与 `lastTimerSyncAt`，并把 `syncCount`（累计定时次数）与 `lastTimerTick`（本地时间 `YYYY-MM-DD HH:mm:ss`）写入 settings KV 集合后参与本轮同步。两键在重建业务设置时被忽略，不会显示为未知设置或进入 JSON 备份，可在 DataRoost 管理台直接查看更新。
+- `chrome.alarms` 周期任务 `ext-work-todo:periodic-sync`：在设置页通过下拉选择间隔（1 / 5 / 15 / 30 / 60 分钟，默认 1 分钟）；每次定时触发只增加本地状态 `timerSyncCount` 与 `lastTimerSyncAt`（用于 Options 诊断面板展示），不向同步集合写入或推送任何心跳/诊断键。无业务变更时本轮只拉取远端变化，不产生服务端历史或游标推进。旧版本遗留的 `syncCount` / `lastTimerTick` 在读取设置时会被忽略，不会显示为未知设置或进入 JSON 备份。
 - 业务数据变化：命令完成后 900ms 防抖触发。
 - 手动“立即同步”。
 - 不使用 `setInterval`，所有监听器在 Service Worker 顶层同步注册。
@@ -177,7 +177,7 @@ unconfigured → idle → syncing → synced
 | 2. 保存配置并拉取/创建集合 | `tests/sync/run.mjs` A 首次保存 → `synced`；B 首次保存后无需额外操作即看到 A 推送的任务。 |
 | 3. 本地写入并出现在服务端 | A 新增任务后直接通过独立 SDK 客户端读取服务端记录校验；后续多步同样校验。 |
 | 4. 断网修改、恢复后补齐 | A `context.setOffline(true)` 后新增/修改任务，状态 `offline`、服务端无变化；关闭整个浏览器后重新打开同一 profile，恢复在线并同步，任务到达服务端。 |
-| 5. 等待一个周期确认定时触发 | A 与 B 均设为 1 分钟；B 新增任务后不在 A 点击任何按钮，等待 `timerSyncCount ≥ 1` 且任务自动出现（测试超时 90 秒）；同时验证服务端 settings KV 出现相同的 `syncCount` 与 `lastTimerTick` 心跳，且其他客户端不将这两个键报告为未知设置。 |
+| 5. 等待一个周期确认定时触发 | A 与 B 均设为 1 分钟；B 新增任务后不在 A 点击任何按钮，等待 `timerSyncCount ≥ 1` 且任务自动出现（测试超时 90 秒）；同时断言服务端 settings KV 未出现 `syncCount` / `lastTimerTick` 心跳键，也没有产生额外 KV 写入。 |
 | 6. 另一端修改、冲突副本处理 | A 离线改标题、B 在线改同一任务并同步；A 恢复同步后原记录为 B 版本，生成冲突副本；设置页显示副本名称，点击“导入为新任务”后两端与服务端均有新任务且副本被删除。随后重复一次冲突并点击“删除副本”：确认后两端的冲突副本均消失，本地版本不会被导入。 |
 | 7. Token 吊销/轮换提示 | 先用无效 Token 自动验证 `auth_error`、提示与恢复；测试结束后由 Token 管理员在管理台吊销测试 Token，再执行 `node tests/sync/run.mjs --auth-only` 验证真实吊销。 |
 | 8. Service Worker 无异常、存储无泄漏 | 页面错误捕获为 0；`tests/sync/run.mjs` 扫描 `chrome.storage.local` 全部键，断言 Token 只出现在 `ext-work-todo:dataroost:config`，且在状态、业务状态、Options/Popup DOM 中不存在。 |

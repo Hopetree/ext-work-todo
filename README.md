@@ -22,7 +22,7 @@
 - **搜索与筛选**：搜索实时匹配标题和备注；按优先级、完成状态、归档状态、挂起状态、标签（多选取交集）组合筛选，默认只显示未归档任务，可一键清除全部条件。
 - **周报**：按列表分组生成“本周工作”纯文本（不使用 Markdown），不包含已归档和已挂起任务；可编辑、重新生成并一键复制。草稿会保存并同步。
 - **JSON 备份与恢复**：Options 页“数据备份（JSON）”可导出全部业务数据（列表、任务含归档、设置）为 `ext-work-todo-backup-YYYY-MM-DD.json`；导入经格式校验与确认后整体替换当前本地业务数据，不依赖 DataRoost。备份不包含 DataRoost 地址、Token、同步队列、冲突副本或问题列表；若已配置 DataRoost，导入产生的差异会进入同步队列。上限：10 MB、1000 个列表、20000 个任务。
-- **DataRoost 同步**：见 [docs/dataroost.md](docs/dataroost.md)。Options 页提供“同步状态与操作”面板（定时同步次数、上次同步时间与触发方式、上次定时触发、同步间隔、暗色诊断信息区、立即同步 / 刷新状态）；每次定时触发还会把 `syncCount` 与 `lastTimerTick` 写入设置 KV 集合并推送，便于在 DataRoost 管理台核对定时同步。支持首次接入冲突选择、冲突副本处理、离线队列、Token 失效提示与权限缺失降级。
+- **DataRoost 同步**：见 [docs/dataroost.md](docs/dataroost.md)。Options 页提供“同步状态与操作”面板（定时同步次数、上次同步时间与触发方式、上次定时触发、同步间隔、暗色诊断信息区、立即同步 / 刷新状态）。定时同步次数与上次触发时间只保存在本地状态中用于展示，不会写入或推送任何心跳/诊断记录；无业务变更时周期同步只拉取远端变化，不产生服务端写入。支持首次接入冲突选择、冲突副本处理、离线队列、Token 失效提示与权限缺失降级。
 
 ## 安装
 
@@ -172,7 +172,7 @@ DR_TOKEN_FILE=/absolute/path/to/test.token npm run test:sync
 DR_TOKEN_FILE=/absolute/path/to/revoked.token node tests/sync/run.mjs --auth-only
 ```
 
-`tests/sync/run.mjs` 会清空 Token 允许的两个**测试集合**中的记录，切勿指向包含真实数据的集合。它验证真实的推送/拉取、1 分钟周期 alarm 与心跳、离线修改与浏览器重启恢复、冲突副本导入、`resync_required`、`strategy_required` 的两种策略、无效 Token 与权限缺失降级，以及 Token 不泄漏到其他存储键或页面。
+`tests/sync/run.mjs` 会清空 Token 允许的两个**测试集合**中的记录，切勿指向包含真实数据的集合。它验证真实的推送/拉取、1 分钟周期 alarm 自动拉取且不推送心跳或空写入、离线修改与浏览器重启恢复、冲突副本导入、`resync_required`、`strategy_required` 的两种策略、无效 Token 与权限缺失降级，以及 Token 不泄漏到其他存储键或页面。
 
 CI（`.github/workflows/ci.yml`）在 `push` / `pull_request` 上运行静态校验、单元测试、Python 版本测试、E2E，并用 `--no-bump` 按已提交的 `manifest.json` 版本打包，上传带版本 ZIP artifact 与无版本号解压目录 artifact `ext-work-todo-unpacked`；推送 `v*` tag 时校验 tag 与 `manifest.json` 版本一致，然后创建 GitHub Release 并上传 ZIP。同步测试需要真实 DataRoost，不在 CI 中运行。
 

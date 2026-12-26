@@ -66,11 +66,6 @@ function nowIso() {
   return new Date().toISOString()
 }
 
-function formatLocalDateTime(date = new Date()) {
-  const pad = (value) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-}
-
 function codeError(code, message) {
   const error = new Error(message)
   error.code = code
@@ -623,13 +618,6 @@ async function performSync(trigger, options = {}) {
           issueCount: state.issues.length,
         })
         return broadcastCurrent()
-      }
-
-      // Durable heartbeat for timer verification: written to the synced KV
-      // collection before this round's push so DataRoost admin shows it too.
-      if (trigger === 'timer') {
-        await sdk.kv.setItem('syncCount', String(Number(status.timerSyncCount) || 0))
-        await sdk.kv.setItem('lastTimerTick', formatLocalDateTime())
       }
 
       const dataSync = await sdk.data.sync()

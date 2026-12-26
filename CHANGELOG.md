@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [1.0.17] - 2026-12-27
+
+### Changed
+
+- 移除周期定时同步向 settings KV 写入并推送 `syncCount`、`lastTimerTick` 心跳键的行为；`timerSyncCount` / `lastTimerSyncAt` 仅保留在本地状态供 Options 面板展示。无业务变更的周期同步只拉取远端变化，不再产生无意义的服务端写入、历史记录或游标推进。
+- 旧版本遗留的 `syncCount` / `lastTimerTick` 继续在读取设置时被忽略（兼容旧服务端），但新版本不再写入或推送，不进入业务设置或 JSON 备份。
+- 真实同步验收改为断言周期同步后服务端 settings KV 不存在心跳键；静态校验禁止 background 再次写入/推送这两个键；文档同步更新。
+
 ## [1.0.16] - 2026-12-27
 
 ### Docs & Hardening
