@@ -71,6 +71,27 @@
         </div>
       </section>
 
+      <section class="card" aria-labelledby="backup-title">
+        <div class="card-head">
+          <div>
+            <h2 id="backup-title">数据备份（JSON）</h2>
+            <p>导出或导入全部列表、任务与设置。未对接 DataRoost 时，可用 JSON 文件长期保存与恢复数据。</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="backup-actions">
+            <button id="export-json-btn" class="btn btn-primary" type="button">导出 JSON</button>
+            <button id="import-json-btn" class="btn btn-outline" type="button">导入 JSON…</button>
+            <input id="import-json-input" type="file" accept=".json,application/json" hidden />
+          </div>
+          <p id="backup-summary" class="backup-summary" aria-live="polite"></p>
+          <p class="backup-note">
+            包含：全部列表（含已删除列表的归档元数据）、全部任务（含已归档）与设置（显示名称、默认优先级、周报草稿）。不包含：DataRoost 地址、Token、同步队列或冲突副本。导入会在确认后替换当前全部本地业务数据；如已配置 DataRoost，变更会继续进入同步队列。
+          </p>
+          <p id="backup-error" class="form-error" role="alert" hidden></p>
+        </div>
+      </section>
+
       <section class="card" aria-labelledby="sync-title">
         <div class="card-head">
           <div>
@@ -233,6 +254,21 @@
         <span id="version-text">ext-work-todo</span> · MIT License · 无遥测；仅在你配置 DataRoost 后访问所填服务地址。
       </p>
     </main>
+
+    <dialog id="import-json-dialog" class="dialog">
+      <div class="dialog-head">
+        <h2>确认导入 JSON 备份？</h2>
+        <button class="icon-btn" type="button" data-close-dialog="import-json-dialog" aria-label="关闭">✕</button>
+      </div>
+      <div class="dialog-body">
+        <p id="import-json-summary" class="dialog-warning"></p>
+        <p>导入会替换当前全部列表、任务与设置，无法撤销。DataRoost 连接配置、Token 与冲突副本不会被修改。</p>
+      </div>
+      <div class="dialog-foot">
+        <button class="btn btn-quiet" type="button" data-close-dialog="import-json-dialog">取消</button>
+        <button id="import-json-confirm" class="btn btn-primary" type="button">确认导入并替换</button>
+      </div>
+    </dialog>
 
     <dialog id="server-wins-dialog" class="dialog">
       <div class="dialog-head">

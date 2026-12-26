@@ -12,6 +12,10 @@ export const DEFAULT_LIST_NAME = '收件箱'
 export const DEFAULT_PROJECT_NAME = '工作待办'
 export const SETTING_KEYS = Object.freeze(['defaultPriority', 'projectName', 'reportDraft', 'reportUpdatedAt'])
 export const REPORT_TITLE = '本周工作'
+export const BACKUP_FORMAT = 'ext-work-todo-backup'
+export const BACKUP_SCHEMA_VERSION = 1
+export const BACKUP_MAX_BYTES = 10 * 1024 * 1024
+export const BACKUP_LIMITS = Object.freeze({ lists: 1000, tasks: 20000 })
 export const PROGRESS_BAND_LABELS = Object.freeze({
   zero: '未开始',
   low: '起步',
@@ -645,6 +649,277 @@ export function saveReportDraft(state, payload = {}, ctx = {}) {
   }
 }
 
+/* -------------------------------------------------------------------------- */
+/* Whole-data JSON backup / restore                                            */
+/* -------------------------------------------------------------------------- */
+
+function backupError(message) {
+  fail('invalid_backup', message)
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * Serialize all business data (lists, tasks, settings) into a portable backup.
+ * DataRoost config/token, sync queues, conflicts and issues are never included.
+ */
+export function createDataBackup(state, options = {}) {
+  const exportedAt =
+    typeof options.exportedAt === 'string' && isIsoTimestamp(options.exportedAt)
+      ? options.exportedAt
+      : new Date().toISOString()
+  const appVersion = typeof options.appVersion === 'string' ? options.appVersion : null
+  const settings = {}
+  for (const key of SETTING_KEYS) {
+    if (typeof state?.settings?.[key] === 'string') settings[key] = state.settings[key]
+  }
+  return {
+    format: BACKUP_FORMAT,
+    schemaVersion: BACKUP_SCHEMA_VERSION,
+    exportedAt,
+    app: { name: 'ext-work-todo', version: appVersion },
+    data: {
+      lists: asArray(state?.lists).map((list) => ({
+        id: list.id,
+        name: list.name,
+        order: list.order,
+        createdAt: list.createdAt,
+        updatedAt: list.updatedAt,
+        deletedAt: list.deletedAt ?? null,
+      })),
+      tasks: asArray(state?.tasks).map((task) => ({
+        id: task.id,
+        listId: task.listId,
+        title: task.title,
+        priority: task.priority,
+        dueDate: task.dueDate,
+        tags: [...asArray(task.tags)],
+        notes: task.notes || '',
+        progress: task.progress,
+        completed: Boolean(task.completed),
+        suspended: Boolean(task.suspended),
+        archived: Boolean(task.archived),
+        archivedAt: task.archivedAt ?? null,
+        order: task.order,
+        createdAt: task.createdAt,
+        updatedAt: task.updatedAt,
+      })),
+      settings,
+    },
+  }
+}
+
+function readBackupObject(input) {
+  if (typeof input !== 'string') return input
+  if (input.length > BACKUP_MAX_BYTES) {
+    backupError(`备份文件不能超过 ${BACKUP_MAX_BYTES / (1024 * 1024)} MB`)
+  }
+  try {
+    return JSON.parse(input)
+  } catch (error) {
+    backupError(`JSON 解析失败：${error.message}`)
+  }
+}
+
+function parseBackupListId(raw, index) {
+  if (!isPlainObject(raw)) backupError(`第 ${index + 1} 个列表格式无效`)
+  if (typeof raw.id !== 'string' || !/^list-[A-Za-z0-9._:-]{1,190}$/.test(raw.id)) {
+    backupError(`第 ${index + 1} 个列表的 id 无效（应以 list- 开头且只含字母、数字、点、下划线、连字符或冒号）`)
+  }
+  return raw.id
+}
+
+function parseBackupList(raw, index) {
+  const id = parseBackupListId(raw, index)
+  let name
+  try {
+    name = validateListName(raw.name)
+  } catch (error) {
+    backupError(`列表 ${id}：${error.message}`)
+  }
+  if (typeof raw.order !== 'number' || !Number.isFinite(raw.order)) {
+    backupError(`列表 ${id} 的 order 必须是有限数字`)
+  }
+  if (!isIsoTimestamp(raw.createdAt)) backupError(`列表 ${id} 的 createdAt 不是有效的 ISO 时间`)
+  if (!isIsoTimestamp(raw.updatedAt)) backupError(`列表 ${id} 的 updatedAt 不是有效的 ISO 时间`)
+  let deletedAt = null
+  if (raw.deletedAt != null) {
+    if (!isIsoTimestamp(raw.deletedAt)) backupError(`列表 ${id} 的 deletedAt 不是有效的 ISO 时间`)
+    deletedAt = raw.deletedAt
+  }
+  return {
+    id,
+    name,
+    order: raw.order,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+    deletedAt,
+  }
+}
+
+function parseBackupTask(raw, index, listIds) {
+  if (!isPlainObject(raw)) backupError(`第 ${index + 1} 个任务格式无效`)
+  if (typeof raw.id !== 'string' || !/^task-[A-Za-z0-9._:-]{1,190}$/.test(raw.id)) {
+    backupError(`第 ${index + 1} 个任务的 id 无效（应以 task- 开头且只含字母、数字、点、下划线、连字符或冒号）`)
+  }
+  const id = raw.id
+  if (typeof raw.listId !== 'string' || !listIds.has(raw.listId)) {
+    backupError(`任务 ${id} 引用了不存在的列表`)
+  }
+  let title
+  let tags
+  let notes
+  let priority
+  try {
+    title = validateTitle(raw.title)
+    if (raw.tags != null && !Array.isArray(raw.tags)) backupError(`任务 ${id} 的 tags 必须是数组`)
+    tags = normalizeTags(raw.tags)
+    notes = validateNotes(raw.notes)
+    priority = validatePriority(raw.priority)
+  } catch (error) {
+    if (error instanceof DomainError && error.code === 'invalid_backup') throw error
+    backupError(`任务 ${id}：${error.message}`)
+  }
+  if (!isIsoDate(raw.dueDate)) backupError(`任务 ${id} 的 dueDate 必须是 YYYY-MM-DD`)
+  if (!Number.isInteger(raw.progress) || raw.progress < 0 || raw.progress > 100) {
+    backupError(`任务 ${id} 的 progress 必须是 0–100 的整数`)
+  }
+  if (typeof raw.completed !== 'boolean') backupError(`任务 ${id} 的 completed 必须是布尔值`)
+  if (raw.completed !== (raw.progress === 100)) {
+    backupError(`任务 ${id} 的 completed 与 progress 不一致`)
+  }
+  if (typeof raw.suspended !== 'boolean') backupError(`任务 ${id} 的 suspended 必须是布尔值`)
+  if (typeof raw.archived !== 'boolean') backupError(`任务 ${id} 的 archived 必须是布尔值`)
+  let archivedAt = null
+  if (raw.archivedAt != null) {
+    if (!isIsoTimestamp(raw.archivedAt)) backupError(`任务 ${id} 的 archivedAt 不是有效的 ISO 时间`)
+    archivedAt = raw.archivedAt
+  }
+  if (raw.archived && !archivedAt) backupError(`任务 ${id} 已归档但缺少 archivedAt`)
+  if (!raw.archived && archivedAt) backupError(`任务 ${id} 未归档但包含 archivedAt`)
+  if (typeof raw.order !== 'number' || !Number.isFinite(raw.order)) {
+    backupError(`任务 ${id} 的 order 必须是有限数字`)
+  }
+  if (!isIsoTimestamp(raw.createdAt)) backupError(`任务 ${id} 的 createdAt 不是有效的 ISO 时间`)
+  if (!isIsoTimestamp(raw.updatedAt)) backupError(`任务 ${id} 的 updatedAt 不是有效的 ISO 时间`)
+  return {
+    id,
+    listId: raw.listId,
+    title,
+    priority,
+    dueDate: raw.dueDate,
+    tags,
+    notes,
+    progress: raw.progress,
+    completed: raw.completed,
+    suspended: raw.suspended,
+    archived: raw.archived,
+    archivedAt,
+    order: raw.order,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+  }
+}
+
+function parseBackupSettings(raw) {
+  if (!isPlainObject(raw)) backupError('备份的 data.settings 必须是对象')
+  for (const key of Object.keys(raw)) {
+    if (!SETTING_KEYS.includes(key)) backupError(`备份设置中包含不支持的键：${key}`)
+  }
+  const settings = {}
+  if ('defaultPriority' in raw) {
+    try {
+      settings.defaultPriority = validatePriority(raw.defaultPriority)
+    } catch (error) {
+      backupError(`设置 defaultPriority：${error.message}`)
+    }
+  }
+  if ('projectName' in raw) {
+    try {
+      settings.projectName = validateProjectName(raw.projectName)
+    } catch (error) {
+      backupError(`设置 projectName：${error.message}`)
+    }
+  }
+  if ('reportDraft' in raw) {
+    if (typeof raw.reportDraft !== 'string') backupError('设置 reportDraft 必须是文本')
+    if (raw.reportDraft.length > LIMITS.report) backupError('设置 reportDraft 超过最大长度')
+    settings.reportDraft = raw.reportDraft
+  }
+  if ('reportUpdatedAt' in raw) {
+    if (!isIsoTimestamp(raw.reportUpdatedAt)) backupError('设置 reportUpdatedAt 不是有效的 ISO 时间')
+    settings.reportUpdatedAt = raw.reportUpdatedAt
+  }
+  return settings
+}
+
+/**
+ * Validate and normalize a JSON backup string or object. Throws DomainError
+ * with code "invalid_backup" and a user-readable message on any problem.
+ */
+export function parseDataBackup(input) {
+  const raw = readBackupObject(input)
+  if (!isPlainObject(raw)) backupError('备份内容必须是一个 JSON 对象')
+  if (raw.format !== BACKUP_FORMAT) {
+    backupError(`不是有效的 ext-work-todo 备份文件（format 应为 "${BACKUP_FORMAT}"）`)
+  }
+  if (raw.schemaVersion !== BACKUP_SCHEMA_VERSION) {
+    backupError(`不支持的备份版本：${String(raw.schemaVersion)}（当前仅支持版本 ${BACKUP_SCHEMA_VERSION}）`)
+  }
+  const data = raw.data
+  if (!isPlainObject(data)) backupError('备份缺少 data 对象')
+  if (!Array.isArray(data.lists) || !Array.isArray(data.tasks)) {
+    backupError('备份的 data.lists 与 data.tasks 必须是数组')
+  }
+  if (data.lists.length > BACKUP_LIMITS.lists) {
+    backupError(`列表数量超过上限 ${BACKUP_LIMITS.lists}`)
+  }
+  if (data.tasks.length > BACKUP_LIMITS.tasks) {
+    backupError(`任务数量超过上限 ${BACKUP_LIMITS.tasks}`)
+  }
+
+  const listIds = new Set()
+  const lists = data.lists.map((item, index) => {
+    const list = parseBackupList(item, index)
+    if (listIds.has(list.id)) backupError(`列表 ID 重复：${list.id}`)
+    listIds.add(list.id)
+    return list
+  })
+
+  const taskIds = new Set()
+  const tasks = data.tasks.map((item, index) => {
+    const task = parseBackupTask(item, index, listIds)
+    if (taskIds.has(task.id)) backupError(`任务 ID 重复：${task.id}`)
+    taskIds.add(task.id)
+    return task
+  })
+
+  const settings = data.settings === undefined ? {} : parseBackupSettings(data.settings)
+  return { lists, tasks, settings }
+}
+
+export function importDataBackup(state, payload = {}) {
+  const source = isPlainObject(payload) && 'backup' in payload ? payload.backup : payload
+  const parsed = parseDataBackup(source)
+  return {
+    state: {
+      ...state,
+      schemaVersion: SCHEMA_VERSION,
+      lists: parsed.lists,
+      tasks: parsed.tasks,
+      settings: parsed.settings,
+    },
+    result: {
+      listCount: parsed.lists.length,
+      taskCount: parsed.tasks.length,
+      archivedTaskCount: parsed.tasks.filter((task) => task.archived).length,
+      settingCount: Object.keys(parsed.settings).length,
+    },
+  }
+}
+
 export const COMMANDS = Object.freeze({
   'list:create': createList,
   'list:rename': renameList,
@@ -663,6 +938,7 @@ export const COMMANDS = Object.freeze({
   'settings:set-default-priority': setDefaultPriority,
   'settings:set-project-name': setProjectName,
   'report:save': saveReportDraft,
+  'data:import-backup': importDataBackup,
 })
 
 export function applyCommand(state, type, payload = {}, ctx = {}) {

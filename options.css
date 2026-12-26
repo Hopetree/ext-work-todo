@@ -374,8 +374,34 @@ code {
   flex: 0 0 auto;
 }
 
+.backup-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.backup-summary {
+  margin: 12px 0 0;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.backup-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+  max-width: 760px;
+}
+
+#import-json-summary {
+  white-space: pre-line;
+}
+
 .form-error {
-  margin: 0;
+  margin: 8px 0 0;
   padding: 8px 10px;
   border-radius: 9px;
   background: #fff1f2;

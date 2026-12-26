@@ -472,6 +472,105 @@ test('popup display name defaults to 工作待办 and can be configured from opt
   expect(harness.errors).toEqual([])
 })
 
+test('exports whole data as JSON and restores it by confirmed import without DataRoost', async () => {
+  harness = await ExtensionHarness.launch()
+  const options = await harness.openOptions()
+  const popup = await harness.openPopup()
+
+  // Build representative data: list, progress/tags/notes, completed task, archived task, settings.
+  await addTask(popup, '保留任务')
+  await openTaskEditor(popup, '保留任务')
+  await popup.locator('#task-tags').fill('备份, 重要')
+  await popup.locator('#task-notes').fill('需要完整往返的备注')
+  await popup.locator('#task-progress-number').fill('40')
+  await popup.locator('#task-save-btn').click()
+  await expect(popup.locator('#task-dialog')).not.toHaveAttribute('open', '')
+  await addTask(popup, '已完成任务')
+  await popup.locator('.task-card', { hasText: '已完成任务' }).locator('.task-check').check()
+  await addTask(popup, '已归档任务')
+  await popup.locator('.task-card', { hasText: '已归档任务' }).getByRole('button', { name: '归档', exact: true }).click()
+
+  await options.locator('#project-name').fill('备份工作台')
+  await options.locator('#save-project-name-btn').click()
+  await expect(options.locator('#toast')).toContainText('Popup 显示名称已保存')
+  await pickOption(options, 'default-priority', 'high')
+  await expect(options.locator('#toast')).toContainText('默认优先级已保存')
+  await expect(popup.locator('#brand-name')).toHaveText('备份工作台')
+  await expect(options.locator('#backup-summary')).toHaveText(
+    '当前数据：1 个列表（已删除 0 个）、3 个任务（已归档 1 个）。',
+  )
+
+  // Export all business data as a JSON download.
+  const downloadPromise = options.waitForEvent('download')
+  await options.locator('#export-json-btn').click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toMatch(/^ext-work-todo-backup-\d{4}-\d{2}-\d{2}\.json$/)
+  const backupText = fs.readFileSync(await download.path(), 'utf8')
+  const backup = JSON.parse(backupText)
+  expect(backup.format).toBe('ext-work-todo-backup')
+  expect(backup.schemaVersion).toBe(1)
+  expect(backup.app.name).toBe('ext-work-todo')
+  expect(backup.data.lists).toHaveLength(1)
+  expect(backup.data.tasks).toHaveLength(3)
+  expect(backup.data.settings).toEqual({ defaultPriority: 'high', projectName: '备份工作台' })
+  const exportedTitles = backup.data.tasks.map((task) => task.title).sort()
+  expect(exportedTitles).toEqual(['保留任务', '已完成任务', '已归档任务'].sort())
+  for (const forbidden of ['pendingOps', 'conflicts', 'issues', 'dataroost', 'token']) {
+    expect(backupText.includes(forbidden)).toBe(false)
+  }
+  const exportedRetained = backup.data.tasks.find((task) => task.title === '保留任务')
+  expect(exportedRetained).toMatchObject({ progress: 40, notes: '需要完整往返的备注', tags: ['备份', '重要'] })
+
+  // Mutate current data, then import the backup file and confirm replacement.
+  await addTask(popup, '导入前临时任务')
+  await expect(options.locator('#backup-summary')).toHaveText(
+    '当前数据：1 个列表（已删除 0 个）、4 个任务（已归档 1 个）。',
+  )
+  await options.locator('#import-json-input').setInputFiles({
+    name: 'ext-work-todo-backup-2026-12-26.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(backupText),
+  })
+  await expect(options.locator('#import-json-dialog')).toBeVisible()
+  const dialogText = await options.locator('#import-json-summary').textContent()
+  expect(dialogText).toContain('将导入：1 个列表（已删除 0 个）、3 个任务（已归档 1 个）、2 项设置。')
+  expect(dialogText).toContain('当前数据：1 个列表、4 个任务；确认后将被替换。')
+  await options.locator('#import-json-confirm').click()
+  await expect(options.locator('#import-json-dialog')).not.toHaveAttribute('open', '')
+  await expect(options.locator('#toast')).toContainText('已导入 1 个列表、3 个任务')
+  await expect(options.locator('#backup-summary')).toHaveText(
+    '当前数据：1 个列表（已删除 0 个）、3 个任务（已归档 1 个）。',
+  )
+
+  // The open popup updates live and the stored state exactly matches the backup.
+  await expect(popup.locator('#brand-name')).toHaveText('备份工作台')
+  await expect(popup.locator('.task-title', { hasText: '导入前临时任务' })).toHaveCount(0)
+  await expect(popup.locator('.task-title', { hasText: '保留任务' })).toBeVisible()
+  let stored = await harness.getStoredState()
+  expect(stored.tasks.map((task) => task.title).sort()).toEqual(['保留任务', '已完成任务', '已归档任务'].sort())
+  expect(stored.tasks.find((task) => task.title === '保留任务')).toMatchObject({
+    progress: 40,
+    completed: false,
+    notes: '需要完整往返的备注',
+    tags: ['备份', '重要'],
+  })
+  expect(stored.tasks.find((task) => task.title === '已完成任务')).toMatchObject({ progress: 100, completed: true })
+  expect(stored.tasks.find((task) => task.title === '已归档任务')).toMatchObject({ archived: true })
+  expect(stored.settings).toEqual({ defaultPriority: 'high', projectName: '备份工作台' })
+
+  // Invalid files are rejected before any confirmation and leave data untouched.
+  await options.locator('#import-json-input').setInputFiles({
+    name: 'broken.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{"format":"wrong","schemaVersion":1,"data":{}}'),
+  })
+  await expect(options.locator('#backup-error')).toContainText('不是有效的 ext-work-todo 备份文件')
+  await expect(options.locator('#import-json-dialog')).not.toHaveAttribute('open', '')
+  stored = await harness.getStoredState()
+  expect(stored.tasks).toHaveLength(3)
+  expect(harness.errors).toEqual([])
+})
+
 test('archive management supports search, list filter, restore targets, bulk actions, deletion, and CSV export', async () => {
   harness = await ExtensionHarness.launch()
   const page = await harness.openPopup()

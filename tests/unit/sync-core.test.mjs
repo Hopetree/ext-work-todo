@@ -187,6 +187,69 @@ test('orphan tasks are preserved with an issue, and invalid conflict payloads ar
   assert.equal(result.conflicts[0].at, '2026-12-26T05:00:00.000Z')
 })
 
+test('importing a backup queues DataRoost projection puts/deletes for the replaced data', () => {
+  const c = ctx()
+  let prev = emptyState()
+  prev = applyCommand(prev, 'list:create', { name: '旧列表' }, c).state
+  const oldListId = prev.lists[0].id
+  prev = applyCommand(prev, 'task:create', { title: '旧任务' }, c).state
+  const oldTaskId = prev.tasks[0].id
+  prev = applyCommand(prev, 'settings:set-default-priority', { priority: 'high' }, c).state
+  prev = applyCommand(prev, 'report:save', { text: '旧草稿' }, c).state
+  prev = {
+    ...prev,
+    conflicts: [{ id: 'task-x~conflict~1', originalId: 'task-x', kind: 'task', payload: {}, valid: true }],
+    issues: [{ code: 'unknown_record', message: '保留' }],
+  }
+  const iso = '2026-12-26T00:00:00.000Z'
+  const backup = {
+    format: 'ext-work-todo-backup',
+    schemaVersion: 1,
+    exportedAt: iso,
+    app: { name: 'ext-work-todo', version: '1.0.0' },
+    data: {
+      lists: [{ id: 'list-new', name: '导入列表', order: 0, createdAt: iso, updatedAt: iso, deletedAt: null }],
+      tasks: [
+        {
+          id: 'task-new',
+          listId: 'list-new',
+          title: '导入任务',
+          priority: 'low',
+          dueDate: '2026-12-31',
+          tags: [],
+          notes: '',
+          progress: 0,
+          completed: false,
+          suspended: false,
+          archived: false,
+          archivedAt: null,
+          order: 0,
+          createdAt: iso,
+          updatedAt: iso,
+        },
+      ],
+      settings: { projectName: '新待办' },
+    },
+  }
+  const out = applyCommand(prev, 'data:import-backup', { backup }, { now: '2026-12-26T01:00:00.000Z' })
+  const next = { ...out.state, pendingOps: applyBusinessDiff(prev, out.state, '2026-12-26T01:00:00.000Z') }
+  const ops = next.pendingOps.map((op) => `${op.kind}:${op.op}:${op.id || op.key}`).sort()
+  assert.deepEqual(ops, [
+    `doc:delete:${oldListId}`,
+    `doc:delete:${oldTaskId}`,
+    'doc:put:list-new',
+    'doc:put:task-new',
+    'kv:remove:defaultPriority',
+    'kv:remove:reportDraft',
+    'kv:remove:reportUpdatedAt',
+    'kv:set:projectName',
+  ])
+  assert.deepEqual(next.conflicts, prev.conflicts)
+  assert.deepEqual(next.issues, prev.issues)
+  assert.deepEqual(next.lists, out.state.lists)
+  assert.deepEqual(next.settings, { projectName: '新待办' })
+})
+
 test('stats aggregation sums pending and failed counts and requires both collections initialized', () => {
   assert.deepEqual(
     aggregateStats(

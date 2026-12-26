@@ -5,8 +5,15 @@ import {
   normalizeBaseUrl,
   validateInterval,
 } from './src/config.js'
-import { effectiveDefaultPriority, effectiveProjectName, validateProjectName } from './src/domain.js'
-import { MSG, clear, formatDateTime, h, send, sendCommand, showToast } from './src/ui-shared.js'
+import {
+  BACKUP_MAX_BYTES,
+  createDataBackup,
+  effectiveDefaultPriority,
+  effectiveProjectName,
+  parseDataBackup,
+  validateProjectName,
+} from './src/domain.js'
+import { MSG, clear, formatDateTime, h, localDateKey, send, sendCommand, showToast } from './src/ui-shared.js'
 import { enhanceSelects } from './src/custom-select.js'
 
 const byId = (id) => document.getElementById(id)
@@ -18,6 +25,14 @@ const elements = {
   projectName: byId('project-name'),
   saveProjectNameBtn: byId('save-project-name-btn'),
   projectNameError: byId('project-name-error'),
+  backupSummary: byId('backup-summary'),
+  backupError: byId('backup-error'),
+  exportJsonBtn: byId('export-json-btn'),
+  importJsonBtn: byId('import-json-btn'),
+  importJsonInput: byId('import-json-input'),
+  importJsonDialog: byId('import-json-dialog'),
+  importJsonSummary: byId('import-json-summary'),
+  importJsonConfirm: byId('import-json-confirm'),
   syncStateBadge: byId('sync-state-badge'),
   statusLastSync: byId('status-last-sync'),
   statusTrigger: byId('status-trigger'),
@@ -91,6 +106,8 @@ let snapshot = null
 let busy = false
 let formDirty = false
 let projectNameDirty = false
+let backupBusy = false
+let pendingImport = null
 
 function toast(message, kind = 'info', duration = 2800) {
   showToast(elements.toast, message, kind, duration)
@@ -111,6 +128,7 @@ function setBusy(value) {
 function render() {
   if (!snapshot) return
   renderPreferences()
+  renderBackup()
   renderConfigForm()
   renderStatus()
   renderStrategy()
@@ -126,6 +144,18 @@ function renderPreferences() {
   if (!projectNameDirty && document.activeElement !== elements.projectName) {
     elements.projectName.value = effectiveProjectName(snapshot.app.settings)
   }
+}
+
+function renderBackup() {
+  const { lists, tasks } = snapshot.app
+  const deletedLists = lists.filter((list) => list.deletedAt).length
+  const archivedTasks = tasks.filter((task) => task.archived).length
+  elements.backupSummary.textContent = `当前数据：${lists.length} 个列表（已删除 ${deletedLists} 个）、${tasks.length} 个任务（已归档 ${archivedTasks} 个）。`
+}
+
+function showBackupError(message) {
+  elements.backupError.textContent = message
+  elements.backupError.hidden = !message
 }
 
 function renderConfigForm() {
@@ -225,6 +255,9 @@ function renderButtons() {
   elements.chooseMergeBtn.disabled = busy
   elements.chooseServerWinsBtn.disabled = busy
   elements.retryFailedBtn.disabled = busy
+  elements.exportJsonBtn.disabled = backupBusy
+  elements.importJsonBtn.disabled = backupBusy
+  elements.importJsonConfirm.disabled = backupBusy
   updateServerWinsConfirm()
 }
 
@@ -368,6 +401,83 @@ async function saveProjectName(event) {
     showProjectNameError(error.message)
   } finally {
     elements.saveProjectNameBtn.disabled = false
+  }
+}
+
+function exportJsonBackup() {
+  if (!snapshot) return
+  showBackupError('')
+  try {
+    const appVersion = chrome.runtime.getManifest().version
+    const backup = createDataBackup(snapshot.app, { appVersion })
+    const blob = new Blob([`${JSON.stringify(backup, null, 2)}\n`], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `ext-work-todo-backup-${localDateKey(new Date())}.json`
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    toast('已导出 JSON 备份', 'success')
+  } catch (error) {
+    showBackupError(`导出失败：${error.message}`)
+  }
+}
+
+async function handleImportFileSelected(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  showBackupError('')
+  if (!file) return
+  if (file.size > BACKUP_MAX_BYTES) {
+    showBackupError(`备份文件不能超过 ${BACKUP_MAX_BYTES / (1024 * 1024)} MB`)
+    return
+  }
+  let raw
+  try {
+    raw = JSON.parse(await file.text())
+  } catch (error) {
+    showBackupError(`无法解析 JSON 文件：${error.message}`)
+    return
+  }
+  let preview
+  try {
+    preview = parseDataBackup(raw)
+  } catch (error) {
+    showBackupError(error.message)
+    return
+  }
+  pendingImport = { raw, fileName: file.name }
+  const deletedLists = preview.lists.filter((list) => list.deletedAt).length
+  const archivedTasks = preview.tasks.filter((task) => task.archived).length
+  elements.importJsonSummary.textContent = [
+    `文件：${file.name}`,
+    `将导入：${preview.lists.length} 个列表（已删除 ${deletedLists} 个）、${preview.tasks.length} 个任务（已归档 ${archivedTasks} 个）、${Object.keys(preview.settings).length} 项设置。`,
+    `当前数据：${snapshot?.app.lists.length || 0} 个列表、${snapshot?.app.tasks.length || 0} 个任务；确认后将被替换。`,
+  ].join('\n')
+  elements.importJsonDialog.showModal()
+}
+
+async function confirmImportJson() {
+  const pending = pendingImport
+  if (!pending || backupBusy) return
+  pendingImport = null
+  elements.importJsonDialog.close()
+  backupBusy = true
+  renderButtons()
+  try {
+    const response = await sendCommand('data:import-backup', { backup: pending.raw })
+    applySnapshot(response.snapshot)
+    showBackupError('')
+    const result = response.result || {}
+    toast(`已导入 ${result.listCount || 0} 个列表、${result.taskCount || 0} 个任务`, 'success', 3600)
+  } catch (error) {
+    showBackupError(error.message)
+    toast(error.message, 'error', 3600)
+  } finally {
+    backupBusy = false
+    if (snapshot) renderButtons()
   }
 }
 
@@ -541,6 +651,16 @@ function bindEvents() {
   elements.projectName.addEventListener('input', () => {
     projectNameDirty = true
     showProjectNameError('')
+  })
+  elements.exportJsonBtn.addEventListener('click', exportJsonBackup)
+  elements.importJsonBtn.addEventListener('click', () => {
+    showBackupError('')
+    elements.importJsonInput.click()
+  })
+  elements.importJsonInput.addEventListener('change', handleImportFileSelected)
+  elements.importJsonConfirm.addEventListener('click', confirmImportJson)
+  elements.importJsonDialog.addEventListener('close', () => {
+    pendingImport = null
   })
   elements.form.addEventListener('submit', saveConfig)
   elements.syncNowBtn.addEventListener('click', syncNow)

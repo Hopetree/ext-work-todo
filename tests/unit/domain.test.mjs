@@ -1,11 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  applyCommand,
   archiveTask,
   archiveToCsv,
+  BACKUP_FORMAT,
+  BACKUP_SCHEMA_VERSION,
   buildWeeklyReport,
   compareTasks,
   countActiveFilters,
+  createDataBackup,
   createList,
   createTask,
   DEFAULT_FILTERS,
@@ -20,6 +24,7 @@ import {
   emptyState,
   filterTasks,
   importConflictAsEntity,
+  importDataBackup,
   isConflictRecordId,
   isDefaultFilters,
   listToDoc,
@@ -27,6 +32,7 @@ import {
   normalizeSettingsEntries,
   normalizeTags,
   originalIdFromConflict,
+  parseDataBackup,
   progressBand,
   renameList,
   reorderLists,
@@ -694,6 +700,209 @@ test('settings entries are normalized and unknown keys are reported separately',
   })
   assert.deepEqual(unknown, ['other'])
   assert.deepEqual(normalizeTags('a, b，A,, #c'), ['a', 'b', 'c'])
+})
+
+test('JSON backup exports only business data and round-trips through parseDataBackup', () => {
+  const ctx = context('2026-12-26T08:00:00.000Z')
+  let state = emptyState()
+  let out = addList(state, '工作', ctx)
+  state = out.state
+  const workId = out.result.listId
+  out = addList(state, '已删除列表', ctx)
+  state = out.state
+  const deletedListId = out.result.listId
+  out = addTask(state, workId, '任务 A', ctx)
+  state = out.state
+  const taskA = out.result.taskId
+  ctx.tick()
+  state = updateTask(
+    state,
+    { taskId: taskA, patch: { priority: 'high', tags: ['x', 'y'], notes: '备注', progress: 45 } },
+    ctx,
+  ).state
+  ctx.tick()
+  out = addTask(state, workId, '已归档任务', ctx)
+  state = out.state
+  const taskB = out.result.taskId
+  ctx.tick()
+  state = archiveTask(state, { taskId: taskB }, ctx).state
+  ctx.tick()
+  out = addTask(state, workId, '完成任务', ctx)
+  state = out.state
+  const taskC = out.result.taskId
+  state = setTaskCompleted(state, { taskId: taskC, completed: true }, ctx).state
+  ctx.tick()
+  state = deleteList(state, { listId: deletedListId }, ctx).state
+  state = applyCommand(state, 'settings:set-default-priority', { priority: 'high' }, ctx).state
+  state = applyCommand(state, 'settings:set-project-name', { name: '我的 待办' }, ctx).state
+  ctx.tick()
+  state = applyCommand(state, 'report:save', { text: '周报\n草稿' }, ctx).state
+
+  const withInternals = {
+    ...state,
+    pendingOps: [{ target: 'doc:task-x', kind: 'doc', id: 'task-x', op: 'put' }],
+    conflicts: [{ id: 'task-x~conflict~1', originalId: 'task-x', kind: 'task', payload: {}, valid: true }],
+    issues: [{ code: 'unknown_record', message: 'x' }],
+    secret: 'should-not-export',
+  }
+  const backup = createDataBackup(withInternals, {
+    appVersion: '1.2.3',
+    exportedAt: '2026-12-26T09:00:00.000Z',
+  })
+  assert.equal(backup.format, BACKUP_FORMAT)
+  assert.equal(backup.schemaVersion, BACKUP_SCHEMA_VERSION)
+  assert.equal(backup.exportedAt, '2026-12-26T09:00:00.000Z')
+  assert.deepEqual(backup.app, { name: 'ext-work-todo', version: '1.2.3' })
+  assert.deepEqual(backup.data.lists, state.lists)
+  assert.deepEqual(backup.data.tasks, state.tasks)
+  assert.deepEqual(backup.data.settings, state.settings)
+
+  const serialized = JSON.stringify(backup)
+  for (const forbidden of ['pendingOps', 'conflicts', 'issues', 'secret', 'dataroost', 'token']) {
+    assert.equal(serialized.includes(forbidden), false, `${forbidden} must not be exported`)
+  }
+  assert.deepEqual(parseDataBackup(serialized), {
+    lists: state.lists,
+    tasks: state.tasks,
+    settings: state.settings,
+  })
+  assert.deepEqual(parseDataBackup(backup), parseDataBackup(serialized))
+})
+
+test('importing a backup replaces lists, tasks and settings while preserving sync metadata', () => {
+  const ctx = context()
+  let state = emptyState()
+  const oldList = addList(state, '旧列表', ctx)
+  state = oldList.state
+  state = addTask(state, oldList.result.listId, '旧任务', ctx).state
+  state = {
+    ...state,
+    pendingOps: [{ target: 'doc:task-old', kind: 'doc', id: 'task-old', op: 'put' }],
+    conflicts: [{ id: 'task-x~conflict~1', originalId: 'task-x', kind: 'task', payload: {}, valid: true }],
+    issues: [{ code: 'unknown_record', message: '保留' }],
+  }
+  const iso = '2026-12-26T00:00:00.000Z'
+  const backup = {
+    format: BACKUP_FORMAT,
+    schemaVersion: BACKUP_SCHEMA_VERSION,
+    exportedAt: iso,
+    app: { name: 'ext-work-todo', version: '1.0.0' },
+    data: {
+      lists: [
+        { id: 'list-imported', name: '导入列表', order: 1000, createdAt: iso, updatedAt: iso, deletedAt: null },
+      ],
+      tasks: [
+        {
+          id: 'task-imported',
+          listId: 'list-imported',
+          title: '导入任务',
+          priority: 'low',
+          dueDate: '2026-12-31',
+          tags: ['导入'],
+          notes: '来自备份',
+          progress: 100,
+          completed: true,
+          suspended: false,
+          archived: false,
+          archivedAt: null,
+          order: -1,
+          createdAt: iso,
+          updatedAt: iso,
+        },
+      ],
+      settings: { defaultPriority: 'low', projectName: '导入后的待办' },
+    },
+  }
+  const imported = applyCommand(state, 'data:import-backup', { backup }, ctx)
+  assert.deepEqual(imported.result, { listCount: 1, taskCount: 1, archivedTaskCount: 0, settingCount: 2 })
+  assert.deepEqual(imported.state.lists, backup.data.lists)
+  assert.deepEqual(imported.state.tasks, backup.data.tasks)
+  assert.deepEqual(imported.state.settings, backup.data.settings)
+  assert.deepEqual(imported.state.pendingOps, state.pendingOps)
+  assert.deepEqual(imported.state.conflicts, state.conflicts)
+  assert.deepEqual(imported.state.issues, state.issues)
+  // Pure import: the previous state is untouched.
+  assert.equal(state.lists[0].name, '旧列表')
+  assert.equal(importDataBackup(state, { backup }).state.lists[0].id, 'list-imported')
+})
+
+test('invalid backup files are rejected with clear invalid_backup errors', () => {
+  const iso = '2026-12-26T00:00:00.000Z'
+  const fixture = () => ({
+    format: BACKUP_FORMAT,
+    schemaVersion: BACKUP_SCHEMA_VERSION,
+    exportedAt: iso,
+    app: { name: 'ext-work-todo', version: '1.0.0' },
+    data: {
+      lists: [{ id: 'list-1', name: '列表', order: 0, createdAt: iso, updatedAt: iso, deletedAt: null }],
+      tasks: [
+        {
+          id: 'task-1',
+          listId: 'list-1',
+          title: '任务',
+          priority: 'medium',
+          dueDate: '2026-12-31',
+          tags: [],
+          notes: '',
+          progress: 0,
+          completed: false,
+          suspended: false,
+          archived: false,
+          archivedAt: null,
+          order: 0,
+          createdAt: iso,
+          updatedAt: iso,
+        },
+      ],
+      settings: {},
+    },
+  })
+  const isBackupError = (pattern) => (error) =>
+    error instanceof DomainError && error.code === 'invalid_backup' && pattern.test(error.message)
+
+  assert.throws(() => parseDataBackup('{bad json'), isBackupError(/JSON 解析失败/))
+  assert.throws(() => parseDataBackup([]), isBackupError(/JSON 对象/))
+  assert.throws(() => parseDataBackup({ ...fixture(), format: 'other' }), isBackupError(/format/))
+  assert.throws(() => parseDataBackup({ ...fixture(), schemaVersion: 2 }), isBackupError(/不支持的备份版本/))
+  assert.throws(() => parseDataBackup({ ...fixture(), data: null }), isBackupError(/缺少 data/))
+
+  const duplicatedList = fixture()
+  duplicatedList.data.lists.push({ ...duplicatedList.data.lists[0] })
+  assert.throws(() => parseDataBackup(duplicatedList), isBackupError(/列表 ID 重复/))
+
+  const duplicatedTask = fixture()
+  duplicatedTask.data.tasks.push({ ...duplicatedTask.data.tasks[0] })
+  assert.throws(() => parseDataBackup(duplicatedTask), isBackupError(/任务 ID 重复/))
+
+  const unknownList = fixture()
+  unknownList.data.tasks[0].listId = 'list-missing'
+  assert.throws(() => parseDataBackup(unknownList), isBackupError(/不存在的列表/))
+
+  const mismatch = fixture()
+  mismatch.data.tasks[0].progress = 55
+  mismatch.data.tasks[0].completed = true
+  assert.throws(() => parseDataBackup(mismatch), isBackupError(/completed 与 progress 不一致/))
+
+  const archivedWithoutTime = fixture()
+  archivedWithoutTime.data.tasks[0].archived = true
+  assert.throws(() => parseDataBackup(archivedWithoutTime), isBackupError(/缺少 archivedAt/))
+
+  const unknownSetting = fixture()
+  unknownSetting.data.settings.unknownKey = 'x'
+  assert.throws(() => parseDataBackup(unknownSetting), isBackupError(/不支持的键/))
+
+  const emptyProjectName = fixture()
+  emptyProjectName.data.settings.projectName = '   '
+  assert.throws(() => parseDataBackup(emptyProjectName), isBackupError(/projectName/))
+
+  const badList = fixture()
+  badList.data.lists[0].name = '   '
+  assert.throws(() => parseDataBackup(badList), isBackupError(/列表 list-1/))
+
+  assert.throws(
+    () => applyCommand(emptyState(), 'data:import-backup', { backup: { format: 'wrong' } }),
+    (error) => error.code === 'invalid_backup',
+  )
 })
 
 test('state helpers do not mutate the previous state', () => {
