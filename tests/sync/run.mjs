@@ -283,12 +283,12 @@ async function pickCustomOption(page, selectId, value) {
   await listbox.waitFor({ state: 'hidden' })
 }
 
-async function saveConfigUi(app, page, { tokenValue, interval = 0.5, customBaseUrl = null } = {}) {
+async function saveConfigUi(app, page, { tokenValue, interval = 1, customBaseUrl = null } = {}) {
   const targetBaseUrl =
     customBaseUrl || (baseUrl !== 'http://127.0.0.1:8654' ? baseUrl : null)
   if (targetBaseUrl) await page.locator('#base-url').fill(targetBaseUrl)
   if (tokenValue !== undefined) await page.locator('#token').fill(tokenValue)
-  await page.locator('#interval').fill(String(interval))
+  await pickCustomOption(page, 'interval', String(interval))
   const before = await getStatus(app)
   await page.locator('#save-config-btn').click()
   const deadline = Date.now() + 25_000
@@ -355,7 +355,7 @@ async function scenarioCoreAndTimer() {
 
   const a = await launchProfile({ name: 'A' })
   const optionsA = a.control
-  const statusA = await saveConfigUi(a, optionsA, { tokenValue: token, interval: 0.5 })
+  const statusA = await saveConfigUi(a, optionsA, { tokenValue: token, interval: 1 })
   assert.equal(statusA.state, 'synced')
   pass('profile A saved config and initialized collections', `interval=${statusA.intervalMinutes} min`)
 
@@ -378,7 +378,7 @@ async function scenarioCoreAndTimer() {
 
   const b = await launchProfile({ name: 'B' })
   const optionsB = b.control
-  const statusB = await saveConfigUi(b, optionsB, { tokenValue: token, interval: 0.5 })
+  const statusB = await saveConfigUi(b, optionsB, { tokenValue: token, interval: 1 })
   assert.equal(statusB.state, 'synced')
   const popupB = await openPopup(b)
   await popupB.locator('.task-card', { hasText: '任务 A1' }).waitFor()
@@ -406,7 +406,7 @@ async function scenarioCoreAndTimer() {
     { timeout: 15_000, label: 'server to receive 周期同步验证' },
   )
 
-  // No button is clicked in A: wait for the 30-second alarm to pull B's task and count the timer tick.
+  // No button is clicked in A: wait for the 1-minute alarm to pull B's task and count the timer tick.
   const timerStart = Date.now()
   const timerStatus = await waitFor(
     a,
@@ -416,7 +416,7 @@ async function scenarioCoreAndTimer() {
       const state = await getState(a)
       return state.tasks.some((task) => task.title === '周期同步验证') ? status : false
     },
-    { timeout: 70_000, label: 'A periodic alarm sync', interval: 500 },
+    { timeout: 90_000, label: 'A periodic alarm sync', interval: 500 },
   )
   const elapsedSeconds = Math.round((Date.now() - timerStart) / 1000)
   assert.ok(timerStatus.timerSyncCount >= 1)
@@ -714,7 +714,7 @@ async function scenarioStrategies() {
   const popupC = await openPopup(c)
   await addTaskUi(popupC, '仅本地 C 任务')
   await setDefaultPriorityUi(c, 'low')
-  const cStatus = await saveConfigUi(c, c.control, { tokenValue: token, interval: 0.5 })
+  const cStatus = await saveConfigUi(c, c.control, { tokenValue: token, interval: 1 })
   assert.equal(cStatus.state, 'needs_strategy')
   assert.ok(cStatus.needsStrategy.includes('data'))
   assert.ok(cStatus.needsStrategy.includes('settings'))
@@ -762,7 +762,7 @@ async function scenarioStrategies() {
   const popupD = await openPopup(d)
   await addTaskUi(popupD, '仅本地 D 任务')
   await setDefaultPriorityUi(d, 'low')
-  const dStatus = await saveConfigUi(d, d.control, { tokenValue: token, interval: 0.5 })
+  const dStatus = await saveConfigUi(d, d.control, { tokenValue: token, interval: 1 })
   assert.equal(dStatus.state, 'needs_strategy')
   assert.ok(dStatus.needsStrategy.includes('data'))
   assert.ok(dStatus.needsStrategy.includes('settings'))
@@ -811,7 +811,7 @@ async function scenarioStrategies() {
 async function scenarioAuthAndPrivacy() {
   step('Invalid token handling, client cache reset, recovery, and storage hygiene')
   const e = await launchProfile({ name: 'E' })
-  const badStatus = await saveConfigUi(e, e.control, { tokenValue: INVALID_TOKEN, interval: 0.5 })
+  const badStatus = await saveConfigUi(e, e.control, { tokenValue: INVALID_TOKEN, interval: 1 })
   assert.equal(badStatus.state, 'auth_error')
   assert.equal(badStatus.lastError?.code === 'auth_error' || badStatus.lastError?.code === 'unauthorized', true)
   await e.control.locator('#status-error').waitFor({ state: 'visible' })
@@ -830,7 +830,7 @@ async function scenarioAuthAndPrivacy() {
   assert.equal((await getStatus(e)).state, 'auth_error')
   pass('local TODO features still work while auth is failing', `pendingOps queued=${queuedState.pendingOps.length}, status stays auth_error`)
 
-  const goodStatus = await saveConfigUi(e, e.control, { tokenValue: token, interval: 0.5 })
+  const goodStatus = await saveConfigUi(e, e.control, { tokenValue: token, interval: 1 })
   // The server already has data and the local task was queued while auth was failing, so the first valid
   // connection must stop for an explicit strategy instead of silently uploading or overwriting.
   assert.equal(goodStatus.state, 'needs_strategy')
@@ -921,7 +921,7 @@ async function scenarioPermissionDenied() {
           token: tokenValue,
           dataCollection,
           settingsCollection,
-          intervalMinutes: 0.5,
+          intervalMinutes: 1,
         },
       })
     },
@@ -953,7 +953,7 @@ async function scenarioPermissionDenied() {
 async function authOnlyCheck() {
   step('Revoked/invalid token check (--auth-only)')
   const app = await launchProfile({ name: 'auth-check' })
-  const status = await saveConfigUi(app, app.control, { tokenValue: token, interval: 0.5 })
+  const status = await saveConfigUi(app, app.control, { tokenValue: token, interval: 1 })
   assert.equal(status.state, 'auth_error', `expected auth_error, got ${status.state}`)
   const badgeText = await app.control.locator('#sync-state-badge').textContent()
   const errorText = await app.control.locator('#status-error').textContent()

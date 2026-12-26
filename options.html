@@ -20,7 +20,6 @@
             </div>
           </div>
         </div>
-        <a class="header-link" href="popup.html" target="_blank" rel="noopener">在标签页打开任务面板 ↗</a>
       </div>
     </header>
 
@@ -172,22 +171,14 @@
 
               <label class="field">
                 <span>周期同步间隔</span>
-                <div class="input-with-unit">
-                  <input
-                    id="interval"
-                    type="number"
-                    inputmode="decimal"
-                    min="0.5"
-                    max="60"
-                    step="0.5"
-                    placeholder="1"
-                    autocomplete="off"
-                    aria-describedby="interval-help"
-                    required
-                  />
-                  <span class="input-unit">分钟</span>
-                </div>
-                <small id="interval-help">手动输入 0.5–60 分钟；Chrome 120+ 最小 30 秒（即 0.5 分钟）。每次定时触发会同时把 syncCount 与 lastTimerTick 写入设置集合并推送。</small>
+                <select id="interval">
+                  <option value="1">1 分钟</option>
+                  <option value="5">5 分钟</option>
+                  <option value="15">15 分钟</option>
+                  <option value="30">30 分钟</option>
+                  <option value="60">60 分钟</option>
+                </select>
+                <small id="interval-help">可选 1 / 5 / 15 / 30 / 60 分钟，默认 1 分钟。每次定时触发会同时把 syncCount 与 lastTimerTick 写入设置集合并推送。</small>
               </label>
 
               <div class="field field-note">

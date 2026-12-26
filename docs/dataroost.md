@@ -87,7 +87,7 @@ DataRoost 同步 API
 **同步触发**
 
 - `chrome.runtime.onInstalled` / `chrome.runtime.onStartup`：确保 alarm；已配置时触发同步。
-- `chrome.alarms` 周期任务 `ext-work-todo:periodic-sync`：在设置页手动输入间隔（0.5–60 分钟，默认 1 分钟；Chrome 120+ 最小 0.5 分钟）；每次定时触发先增加 `timerSyncCount` 与 `lastTimerSyncAt`，并把 `syncCount`（累计定时次数）与 `lastTimerTick`（本地时间 `YYYY-MM-DD HH:mm:ss`）写入 settings KV 集合后参与本轮同步。两键在重建业务设置时被忽略，不会显示为未知设置或进入 JSON 备份，可在 DataRoost 管理台直接查看更新。
+- `chrome.alarms` 周期任务 `ext-work-todo:periodic-sync`：在设置页通过下拉选择间隔（1 / 5 / 15 / 30 / 60 分钟，默认 1 分钟）；每次定时触发先增加 `timerSyncCount` 与 `lastTimerSyncAt`，并把 `syncCount`（累计定时次数）与 `lastTimerTick`（本地时间 `YYYY-MM-DD HH:mm:ss`）写入 settings KV 集合后参与本轮同步。两键在重建业务设置时被忽略，不会显示为未知设置或进入 JSON 备份，可在 DataRoost 管理台直接查看更新。
 - 业务数据变化：命令完成后 900ms 防抖触发。
 - 手动“立即同步”。
 - 不使用 `setInterval`，所有监听器在 Service Worker 顶层同步注册。
@@ -145,7 +145,7 @@ unconfigured → idle → syncing → synced
 | 2. 保存配置并拉取/创建集合 | `tests/sync/run.mjs` A 首次保存 → `synced`；B 首次保存后无需额外操作即看到 A 推送的任务。 |
 | 3. 本地写入并出现在服务端 | A 新增任务后直接通过独立 SDK 客户端读取服务端记录校验；后续多步同样校验。 |
 | 4. 断网修改、恢复后补齐 | A `context.setOffline(true)` 后新增/修改任务，状态 `offline`、服务端无变化；关闭整个浏览器后重新打开同一 profile，恢复在线并同步，任务到达服务端。 |
-| 5. 等待一个周期确认定时触发 | A 与 B 均设为 30 秒；B 新增任务后不在 A 点击任何按钮，等待 `timerSyncCount ≥ 1` 且任务自动出现（测试超时 70 秒）；同时验证服务端 settings KV 出现相同的 `syncCount` 与 `lastTimerTick` 心跳，且其他客户端不将这两个键报告为未知设置。 |
+| 5. 等待一个周期确认定时触发 | A 与 B 均设为 1 分钟；B 新增任务后不在 A 点击任何按钮，等待 `timerSyncCount ≥ 1` 且任务自动出现（测试超时 90 秒）；同时验证服务端 settings KV 出现相同的 `syncCount` 与 `lastTimerTick` 心跳，且其他客户端不将这两个键报告为未知设置。 |
 | 6. 另一端修改、冲突副本处理 | A 离线改标题、B 在线改同一任务并同步；A 恢复同步后原记录为 B 版本，生成冲突副本；设置页显示副本名称，点击“导入为新任务”后两端与服务端均有新任务且副本被删除。随后重复一次冲突并点击“删除副本”：确认后两端的冲突副本均消失，本地版本不会被导入。 |
 | 7. Token 吊销/轮换提示 | 先用无效 Token 自动验证 `auth_error`、提示与恢复；测试结束后由 Token 管理员在管理台吊销测试 Token，再执行 `node tests/sync/run.mjs --auth-only` 验证真实吊销。 |
 | 8. Service Worker 无异常、存储无泄漏 | 页面错误捕获为 0；`tests/sync/run.mjs` 扫描 `chrome.storage.local` 全部键，断言 Token 只出现在 `ext-work-todo:dataroost:config`，且在状态、业务状态、Options/Popup DOM 中不存在。 |

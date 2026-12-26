@@ -2,8 +2,7 @@ export const DEFAULT_BASE_URL = 'http://127.0.0.1:8654'
 export const DEFAULT_DATA_COLLECTION = 'ext-work-todo.data'
 export const DEFAULT_SETTINGS_COLLECTION = 'ext-work-todo.settings'
 export const DEFAULT_INTERVAL_MINUTES = 1
-export const MIN_INTERVAL_MINUTES = 0.5
-export const MAX_INTERVAL_MINUTES = 60
+export const ALLOWED_INTERVALS = Object.freeze([1, 5, 15, 30, 60])
 export const COLLECTION_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/
 export const TOKEN_RE = /^dr_[A-Za-z0-9_-]+$/
 
@@ -97,15 +96,12 @@ export function validateToken(token) {
 export function isValidInterval(value) {
   if (value === '' || value === null || value === undefined) return false
   const interval = Number(value)
-  return Number.isFinite(interval) && interval >= MIN_INTERVAL_MINUTES && interval <= MAX_INTERVAL_MINUTES
+  return Number.isFinite(interval) && ALLOWED_INTERVALS.includes(interval)
 }
 
 export function validateInterval(value) {
   if (!isValidInterval(value)) {
-    configError(
-      'invalid_interval',
-      `周期同步间隔必须在 ${MIN_INTERVAL_MINUTES} 到 ${MAX_INTERVAL_MINUTES} 分钟之间（Chrome 最小 0.5 分钟）`,
-    )
+    configError('invalid_interval', `周期同步间隔必须是 ${ALLOWED_INTERVALS.join('、')} 分钟之一`)
   }
   return Number(value)
 }

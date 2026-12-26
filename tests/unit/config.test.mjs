@@ -52,11 +52,11 @@ test('token, collection, and interval validation', () => {
   assert.equal(validateToken(` ${TOKEN} `), TOKEN)
   assert.throws(() => validateToken('sk_123'), (error) => error.code === 'invalid_token')
   assert.throws(() => validateToken('dr_'), (error) => error.code === 'invalid_token')
-  assert.equal(validateInterval(0.5), 0.5)
-  assert.equal(validateInterval('5'), 5)
-  assert.equal(validateInterval('12.5'), 12.5)
-  assert.equal(validateInterval(60), 60)
-  for (const invalid of [0, 0.4, 60.1, 120, -1, '', 'abc', null, undefined, Number.NaN]) {
+  for (const allowed of [1, 5, 15, 30, 60]) {
+    assert.equal(validateInterval(allowed), allowed)
+    assert.equal(validateInterval(String(allowed)), allowed)
+  }
+  for (const invalid of [0, 0.5, 2, 12.5, 45, 61, 120, -1, '', 'abc', null, undefined, Number.NaN]) {
     assert.throws(
       () => validateInterval(invalid),
       (error) => error.code === 'invalid_interval',
@@ -81,11 +81,11 @@ test('saving config validates values and preserves the existing token when the f
   assert.equal(kept.baseUrl, 'http://127.0.0.1:8654')
   assert.equal(kept.intervalMinutes, 5)
   assert.equal(
-    prepareConfigForSave({ baseUrl: DEFAULT_BASE_URL, token: TOKEN, intervalMinutes: '12.5' }, null).intervalMinutes,
-    12.5,
+    prepareConfigForSave({ baseUrl: DEFAULT_BASE_URL, token: TOKEN, intervalMinutes: '15' }, null).intervalMinutes,
+    15,
   )
   assert.throws(
-    () => prepareConfigForSave({ baseUrl: DEFAULT_BASE_URL, token: TOKEN, intervalMinutes: 0.25 }, null),
+    () => prepareConfigForSave({ baseUrl: DEFAULT_BASE_URL, token: TOKEN, intervalMinutes: 12.5 }, null),
     (error) => error.code === 'invalid_interval',
   )
 
@@ -127,8 +127,10 @@ test('stored config normalization is defensive and UI projection never includes 
   assert.equal(normalized.token, '')
   assert.equal(normalized.baseUrl, DEFAULT_BASE_URL)
   assert.equal(normalized.intervalMinutes, DEFAULT_INTERVAL_MINUTES)
-  assert.equal(normalizeStoredConfig({ intervalMinutes: 12.5 }).intervalMinutes, 12.5)
-  assert.equal(normalizeStoredConfig({ intervalMinutes: 0.25 }).intervalMinutes, DEFAULT_INTERVAL_MINUTES)
+  assert.equal(normalizeStoredConfig({ intervalMinutes: 15 }).intervalMinutes, 15)
+  assert.equal(normalizeStoredConfig({ intervalMinutes: 60 }).intervalMinutes, 60)
+  assert.equal(normalizeStoredConfig({ intervalMinutes: 12.5 }).intervalMinutes, DEFAULT_INTERVAL_MINUTES)
+  assert.equal(normalizeStoredConfig({ intervalMinutes: 0.5 }).intervalMinutes, DEFAULT_INTERVAL_MINUTES)
   assert.equal(isConfigured(normalized), false)
   assert.throws(() => normalizeStoredConfig({}, { requireToken: true }), (error) => error.code === 'config_missing')
 

@@ -388,14 +388,16 @@ test('reorders lists by drag and persists order; options default priority affect
   await expect(options.locator('#version-badge')).toHaveText(`版本 ${manifestVersion}`)
   await expect(options.locator('#version-text')).toHaveText(`ext-work-todo v${manifestVersion}`)
 
-  // The periodic sync interval is a manually typed number with a visible "分钟" unit.
-  const intervalInput = options.locator('#interval')
-  await expect(intervalInput).toHaveAttribute('type', 'number')
-  await expect(intervalInput).toHaveAttribute('min', '0.5')
-  await expect(intervalInput).toHaveAttribute('max', '60')
-  await expect(options.locator('.input-with-unit .input-unit')).toHaveText('分钟')
-  await intervalInput.fill('12.5')
-  await expect(intervalInput).toHaveValue('12.5')
+  // The periodic sync interval is a custom dropdown with fixed 1/5/15/30/60 minute options.
+  const intervalButton = options.locator('#interval-button')
+  await expect(intervalButton).toContainText('1 分钟')
+  await intervalButton.click()
+  const intervalOptions = options.locator('#interval-options [role="option"]')
+  await expect(intervalOptions).toHaveText(['1 分钟', '5 分钟', '15 分钟', '30 分钟', '60 分钟'])
+  await intervalOptions.nth(2).click()
+  await expect(options.locator('#interval-options')).toBeHidden()
+  await expect(intervalButton).toContainText('15 分钟')
+  await expect(options.locator('#interval')).toHaveValue('15')
 
   // Metric tiles reserve wider columns for full timestamps (with seconds) than for counters.
   const statusLayout = await options.evaluate(() => {

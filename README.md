@@ -109,7 +109,7 @@ npm run package:current                  # 不递增版本，按当前 manifest 
    - `ext-work-todo.data`（`doc` 模式）：列表与任务文档；
    - `ext-work-todo.settings`（`kv` 模式）：默认优先级、周报草稿。
 2. 在“客户端”创建一个类型为“浏览器扩展”的 Token，集合白名单只勾选上述两个集合。
-3. 打开扩展设置页，保持默认服务地址 `http://127.0.0.1:8654`（或填写实际 origin），填入 Token；周期同步间隔直接输入分钟数（范围 `0.5–60`，默认 `1` 分钟），然后保存。
+3. 打开扩展设置页，保持默认服务地址 `http://127.0.0.1:8654`（或填写实际 origin），填入 Token；周期同步间隔从下拉选择 `1` / `5` / `15` / `30` / `60` 分钟（默认 `1` 分钟），然后保存。
 4. 首次接入时若本地与服务器都已有数据，扩展会停在“待选择接入策略”，必须显式选择：
    - **合并（推荐）**：保留两侧数据；同一条记录的修改冲突会生成冲突副本，不会静默覆盖；
    - **以服务器为准**：二次确认后丢弃本地同步数据并采用服务器快照。
@@ -122,7 +122,7 @@ npm run package:current                  # 不递增版本，按当前 manifest 
 | 权限 | 用途 |
 | --- | --- |
 | `storage` | 在 `chrome.storage.local` 保存任务、设置、同步配置与 SDK 状态。 |
-| `alarms` | 周期同步；最小 30 秒（Chrome 120+），被回收的 Service Worker 可被定时唤醒。 |
+| `alarms` | 周期同步（设置页可选 1 / 5 / 15 / 30 / 60 分钟）；被回收的 Service Worker 可被定时唤醒。 |
 | `http://127.0.0.1:8654/*` | 仅用于连接默认 DataRoost 服务。 |
 | 可选 `http://*/*`、`https://*/*` | 仅在用户保存自定义 DataRoost 地址时，按**精确 origin** 运行时申请；安装时不授予、不访问。 |
 
@@ -157,7 +157,7 @@ DR_TOKEN_FILE=/absolute/path/to/test.token npm run test:sync
 DR_TOKEN_FILE=/absolute/path/to/revoked.token node tests/sync/run.mjs --auth-only
 ```
 
-`tests/sync/run.mjs` 会清空 Token 允许的两个**测试集合**中的记录，切勿指向包含真实数据的集合。它验证真实的推送/拉取、30 秒周期 alarm、离线修改与浏览器重启恢复、冲突副本导入、`resync_required`、`strategy_required` 的两种策略、无效 Token 与权限缺失降级，以及 Token 不泄漏到其他存储键或页面。
+`tests/sync/run.mjs` 会清空 Token 允许的两个**测试集合**中的记录，切勿指向包含真实数据的集合。它验证真实的推送/拉取、1 分钟周期 alarm 与心跳、离线修改与浏览器重启恢复、冲突副本导入、`resync_required`、`strategy_required` 的两种策略、无效 Token 与权限缺失降级，以及 Token 不泄漏到其他存储键或页面。
 
 CI（`.github/workflows/ci.yml`）在 `push` / `pull_request` 上运行静态校验、单元测试、Python 版本测试、E2E，并用 `--no-bump` 按已提交的 `manifest.json` 版本打包，上传带版本 ZIP artifact 与无版本号解压目录 artifact `ext-work-todo-unpacked`；推送 `v*` tag 时校验 tag 与 `manifest.json` 版本一致，然后创建 GitHub Release 并上传 ZIP。同步测试需要真实 DataRoost，不在 CI 中运行。
 
@@ -180,7 +180,7 @@ CI（`.github/workflows/ci.yml`）在 `push` / `pull_request` 上运行静态校
 - 单设备内列表/任务顺序为手动维护；多设备同时修改同一条记录时由 DataRoost 生成冲突副本并交由用户处理，不做字段级自动合并。
 - 数据格式目前为 schema version 1，尚无旧版本迁移逻辑。
 - 自定义服务地址需要保存时授权对应 origin；授权被浏览器撤销后同步会停在 `permission_missing`，重新保存配置即可再次申请。
-- 30 秒周期依赖 Chrome 120+；更旧内核会被浏览器钳制到 ≥ 1 分钟，因此 manifest 声明 `minimum_chrome_version: 120`。
+- 周期同步在设置页提供 1 / 5 / 15 / 30 / 60 分钟固定选项（默认 1 分钟），底层使用 `chrome.alarms`；manifest 声明 `minimum_chrome_version: 120` 以匹配 SDK 的 alarm 语义。
 
 ## 贡献与安全
 
