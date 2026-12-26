@@ -93,6 +93,18 @@ test('four task cards fit fully inside the 600px popup viewport without scrollin
     await addTask(page, title)
   }
   await expect(page.locator('.task-card')).toHaveCount(4)
+  const alignedWidths = await page.evaluate(() => {
+    const width = (selector) => document.querySelector(selector).getBoundingClientRect().width
+    return {
+      quickAddInput: width('#quick-add-input'),
+      searchInput: width('#task-search'),
+      addButton: width('#quick-add button[type="submit"]'),
+      filterButton: width('#filter-toggle'),
+    }
+  })
+  expect(alignedWidths.addButton).toBe(72)
+  expect(alignedWidths.filterButton).toBe(72)
+  expect(Math.abs(alignedWidths.quickAddInput - alignedWidths.searchInput)).toBeLessThanOrEqual(1)
   const layout = await page.evaluate(() => {
     const view = document.querySelector('#view-tasks')
     const cards = [...document.querySelectorAll('.task-card')]

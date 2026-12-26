@@ -706,6 +706,8 @@ button:disabled {
 }
 
 .quick-add-input {
+  flex: 1;
+  min-width: 0;
   padding: 8px 13px;
   font-size: 13.5px;
   border-radius: 13px;
@@ -770,6 +772,15 @@ button:disabled {
 .toolbar .btn {
   padding: 6px 12px;
   border-radius: 11px;
+}
+
+/* Keep the input and action button columns aligned across both rows. */
+.quick-add > .btn-primary,
+#filter-toggle {
+  flex: 0 0 72px;
+  width: 72px;
+  padding-left: 0;
+  padding-right: 0;
 }
 
 .badge {
