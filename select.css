@@ -239,6 +239,22 @@ select.custom-select-native {
   width: auto;
   min-width: 132px;
   max-width: 190px;
+  /* Inline filters sit directly on the page canvas, so they need their own surface and border. */
+  background: var(--surface, #ffffff);
+  border-color: var(--line, #e5e8f0);
+  border-radius: 11px;
+  box-shadow: var(--shadow-sm, 0 2px 8px rgba(15, 23, 42, 0.04));
+}
+
+.field-inline .custom-select-button:hover:not(:disabled) {
+  background: var(--surface, #ffffff);
+  border-color: var(--line-strong, #d6dbe7);
+}
+
+.field-inline .custom-select-button[aria-expanded="true"],
+.field-inline .custom-select-button:focus-visible {
+  background: var(--surface, #ffffff);
+  border-color: var(--accent, #0d9488);
 }
 
 @media (prefers-reduced-motion: reduce) {

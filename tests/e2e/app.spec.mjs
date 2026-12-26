@@ -644,6 +644,19 @@ test('archive management supports search, list filter, restore targets, bulk act
   await expect(page.locator('#tab-archive-count')).toHaveText('4')
 
   await page.getByRole('tab', { name: /已归档/ }).click()
+  // The inline list filter must be visibly bounded against the page background.
+  const archiveFilterStyle = await page.evaluate(() => {
+    const button = document.querySelector('#archive-list-filter-button')
+    const style = getComputedStyle(button)
+    return {
+      background: style.backgroundColor,
+      borderColor: style.borderTopColor,
+      borderWidth: style.borderTopWidth,
+    }
+  })
+  expect(archiveFilterStyle.background).toBe('rgb(255, 255, 255)')
+  expect(archiveFilterStyle.borderColor).toBe('rgb(229, 232, 240)')
+  expect(archiveFilterStyle.borderWidth).toBe('1px')
   await expect(page.locator('.archive-row')).toHaveCount(4)
   await expect(page.locator('#archive-count')).toContainText('共 4 条归档任务')
 
