@@ -454,7 +454,14 @@ code {
 
 .status-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  /* Two time columns get extra room so full YYYY-MM-DD HH:mm timestamps never truncate. */
+  grid-template-columns:
+    minmax(160px, 1.55fr)
+    minmax(88px, 1fr)
+    minmax(72px, 0.72fr)
+    minmax(78px, 0.8fr)
+    minmax(72px, 0.72fr)
+    minmax(160px, 1.55fr);
   gap: 8px;
   margin-bottom: 14px;
 }
@@ -483,6 +490,14 @@ code {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+/* Timestamps are always shown in full; the grid above reserves enough width for them. */
+#status-last-sync,
+#status-last-timer {
+  overflow: visible;
+  text-overflow: clip;
+  letter-spacing: -0.01em;
 }
 
 .status-summary {
@@ -956,11 +971,19 @@ dialog.dialog::backdrop {
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 880px) {
   .status-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
 
+@media (max-width: 560px) {
+  .status-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
   .form-grid,
   .strategy-options {
     grid-template-columns: 1fr;

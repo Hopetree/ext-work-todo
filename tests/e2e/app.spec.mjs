@@ -356,6 +356,33 @@ test('reorders lists by drag and persists order; options default priority affect
   await intervalInput.fill('12.5')
   await expect(intervalInput).toHaveValue('12.5')
 
+  // The status grid reserves wider columns for both timestamps and never ellipsizes them.
+  const statusLayout = await options.evaluate(() => {
+    const sync = document.querySelector('#status-last-sync')
+    const timer = document.querySelector('#status-last-timer')
+    const pending = document.querySelector('#status-pending')
+    const sample = '2026-12-26 19:52'
+    sync.textContent = sample
+    timer.textContent = sample
+    const fits = (node) => node.scrollWidth <= node.clientWidth + 1
+    return {
+      syncFits: fits(sync),
+      timerFits: fits(timer),
+      syncOverflow: getComputedStyle(sync).overflow,
+      timerOverflow: getComputedStyle(timer).overflow,
+      syncWiderThanPending: sync.parentElement.getBoundingClientRect().width > pending.parentElement.getBoundingClientRect().width,
+      timerWiderThanPending: timer.parentElement.getBoundingClientRect().width > pending.parentElement.getBoundingClientRect().width,
+    }
+  })
+  expect(statusLayout).toEqual({
+    syncFits: true,
+    timerFits: true,
+    syncOverflow: 'visible',
+    timerOverflow: 'visible',
+    syncWiderThanPending: true,
+    timerWiderThanPending: true,
+  })
+
   await pickOption(options, 'default-priority', 'high')
   await expect(options.locator('#toast')).toContainText('默认优先级已保存')
 
