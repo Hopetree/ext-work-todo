@@ -396,7 +396,14 @@ test('weekly report groups active tasks, excludes archived and suspended, suppor
 
   await page.getByRole('tab', { name: '周报' }).click()
   const report = page.locator('#report-text')
-  const expected = ['本周工作', '', '## 工作', '- 任务甲（60%）', '- 任务乙（100%）', '', '## 生活', '- 买菜（20%）'].join('\n')
+  const expected = [
+    '本周工作：',
+    '1、工作',
+    '  （1）任务甲 (60%)',
+    '  （2）任务乙 (100%)',
+    '2、生活',
+    '  （1）买菜 (20%)',
+  ].join('\n')
   await expect(report).toHaveValue(expected)
 
   // Manual edits are saved as a draft and survive reopening the popup.

@@ -719,17 +719,16 @@ export function buildWeeklyReport(state) {
     if (items.length === 0) continue
     groups.push({ list, items })
   }
-  const lines = [REPORT_TITLE, '']
+  const lines = [`${REPORT_TITLE}：`]
   if (groups.length === 0) {
     lines.push('（暂无未归档、未挂起的任务）')
     return lines.join('\n')
   }
-  groups.forEach((group, index) => {
-    if (index > 0) lines.push('')
-    lines.push(`## ${group.list.name}`)
-    for (const task of group.items) {
-      lines.push(`- ${task.title}（${task.progress}%）`)
-    }
+  groups.forEach((group, groupIndex) => {
+    lines.push(`${groupIndex + 1}、${group.list.name}`)
+    group.items.forEach((task, taskIndex) => {
+      lines.push(`  （${taskIndex + 1}）${task.title} (${task.progress}%)`)
+    })
   })
   return lines.join('\n')
 }

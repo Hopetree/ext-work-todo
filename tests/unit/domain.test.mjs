@@ -494,22 +494,22 @@ test('weekly report groups by active list, includes completed tasks, and exclude
   assert.equal(
     report,
     [
-      '本周工作',
-      '',
-      '## 工作',
-      '- 整理同步方案（60%）',
-      '- 完成周报（100%）',
-      '',
-      '## 生活',
-      '- 买花（20%）',
+      '本周工作：',
+      '1、工作',
+      '  （1）整理同步方案 (60%)',
+      '  （2）完成周报 (100%)',
+      '2、生活',
+      '  （1）买花 (20%)',
     ].join('\n'),
   )
   assert.ok(!report.includes('挂起的任务'))
   assert.ok(!report.includes('要归档的任务'))
   assert.ok(!report.includes('空列表'))
+  assert.ok(!report.includes('##'))
+  assert.ok(report.split('\n').every((line) => !/^\s*[-*]\s/.test(line)))
 
   const empty = buildWeeklyReport({ lists: [], tasks: [] })
-  assert.match(empty, /暂无未归档、未挂起的任务/)
+  assert.equal(empty, '本周工作：\n（暂无未归档、未挂起的任务）')
 })
 
 test('report drafts, default priority setting, and normalization are persisted only when set', () => {
