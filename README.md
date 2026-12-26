@@ -66,6 +66,7 @@ npm run package
 
   列表按左侧顺序编号为 `1、列表名`；任务在列表下用两个空格缩进并编号为 `（1）标题 (进度%)`，进度使用半角括号。
 - 顶部的同步状态胶囊与提示条会显示未配置、同步中、离线、待选择接入策略、Token 失效、权限缺失、冲突副本等情况；点击可打开设置页。
+- 所有下拉框使用自定义可访问组件（非系统弹层）：支持鼠标、`↑/↓`、`Enter`、`Esc` 与首字母检索，点击外部或再次点击按钮关闭；效果见 [下拉截图](docs/screenshots/dropdown.png)。
 
 ### 默认行为与边界
 
@@ -147,6 +148,7 @@ CI（`.github/workflows/ci.yml`）在 `push` / `pull_request` 上运行静态校
 - `src/domain.js`：纯规则（命令、排序、筛选、周报、CSV、文档映射），不依赖浏览器 API。
 - `src/config.js`：DataRoost 配置校验、origin 规范化与连接指纹。
 - `src/sync-core.js`：待投影日志、状态规范化、从 SDK 副本重建本地数据、冲突/问题提取。
+- `src/custom-select.js` + `select.css`：将原生 `<select>` 渐进增强为自定义可访问下拉（Popover 顶层弹层、方向键/Enter/Esc/首字母键盘操作、点击外部关闭），覆盖筛选、任务编辑、归档筛选与 Options 的全部下拉。
 - `background.js`：唯一的数据写入者与同步所有者；命令队列串行处理命令与同步；所有监听器在顶层注册。
 - `popup.js` / `options.js`：只读快照、通过消息提交命令/配置；不导入 SDK。
 - 本地权威状态存放在 `ext-work-todo:state`。配置 DataRoost 后，业务变更先写入本地状态与待投影日志，再投影到 SDK 的本地集合/outbox，由 SDK 负责推送、重试、游标与重同步；同步完成后从 SDK 存活文档重建业务状态。这样即使 Service Worker 在离线时被回收、SDK 客户端暂时无法创建，本地功能仍可用且修改不会丢失。

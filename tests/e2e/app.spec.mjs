@@ -6,6 +6,7 @@ import {
   addTask,
   expectedFriday,
   openTaskEditor,
+  pickOption,
   todayLocalDateKey,
 } from './helpers.mjs'
 
@@ -93,7 +94,7 @@ test('edits tasks, couples progress and completion, suspends, and persists manua
 
   await openTaskEditor(page, '第一')
   await page.locator('#task-title').fill('第一（改）')
-  await page.locator('#task-priority').selectOption('high')
+  await pickOption(page, 'task-priority', 'high')
   const newDue = addDays(todayLocalDateKey(), 4)
   await page.locator('#task-due-date').fill(newDue)
   await page.locator('#task-tags').fill('工作, 本周, 工作')
@@ -162,7 +163,7 @@ test('searches title and notes, combines filters, and clears them in one click',
 
   await addTask(page, '写方案')
   await openTaskEditor(page, '写方案')
-  await page.locator('#task-priority').selectOption('high')
+  await pickOption(page, 'task-priority', 'high')
   await page.locator('#task-tags').fill('sync, docs')
   await page.locator('#task-notes').fill('涉及 DataRoost 冲突处理')
   await page.locator('#task-save-btn').click()
@@ -198,20 +199,20 @@ test('searches title and notes, combines filters, and clears them in one click',
   await expect(page.locator('.task-title')).toHaveText(['写方案', '买咖啡'])
 
   await page.locator('#filter-toggle').click()
-  await page.locator('#filter-completion').selectOption('completed')
+  await pickOption(page, 'filter-completion', 'completed')
   await expect(page.locator('.task-title')).toHaveText(['买咖啡'])
-  await page.locator('#filter-suspension').selectOption('suspended')
+  await pickOption(page, 'filter-suspension', 'suspended')
   await expect(page.locator('.task-title')).toHaveText(['买咖啡'])
-  await page.locator('#filter-priority').selectOption('high')
+  await pickOption(page, 'filter-priority', 'high')
   await expect(page.locator('.task-title')).toHaveCount(0)
   await expect(page.locator('#task-empty')).toContainText('没有匹配当前筛选的任务')
   await expect(page.locator('#filter-badge')).toHaveText('3')
 
   await page.locator('#filter-panel-clear').click()
-  await page.locator('#filter-archive').selectOption('archived')
+  await pickOption(page, 'filter-archive', 'archived')
   await page.locator('#filter-tags .tag-option', { hasText: '#sync' }).locator('input').check()
   await expect(page.locator('.task-title')).toHaveText(['整理资料'])
-  await page.locator('#filter-archive').selectOption('all')
+  await pickOption(page, 'filter-archive', 'all')
   await page.locator('#filter-tags .tag-option', { hasText: '#docs' }).locator('input').check()
   await expect(page.locator('.task-title')).toHaveText(['写方案'])
   await expect(page.locator('#filter-badge')).toHaveText('2')
@@ -219,6 +220,26 @@ test('searches title and notes, combines filters, and clears them in one click',
   // Removing a filter chip updates results immediately.
   await page.locator('#active-filters .chip', { hasText: '归档：全部' }).getByRole('button').click()
   await expect(page.locator('.task-title')).toHaveText(['写方案'])
+  await page.locator('#filter-clear-btn').click()
+  await expect(page.locator('.task-title')).toHaveText(['写方案', '买咖啡'])
+
+  // Custom select keyboard interaction: Enter opens, arrows move, Enter selects,
+  // Escape closes without changing the value.
+  const priorityButton = page.locator('#filter-priority-button')
+  await priorityButton.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#filter-priority-options')).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#filter-priority-options')).toBeHidden()
+  await expect(page.locator('#filter-priority')).toHaveValue('high')
+  await expect(page.locator('.task-title')).toHaveText(['写方案'])
+  await priorityButton.focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.locator('#filter-priority-options')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#filter-priority-options')).toBeHidden()
+  await expect(page.locator('#filter-priority')).toHaveValue('high')
   await page.locator('#filter-clear-btn').click()
   await expect(page.locator('.task-title')).toHaveText(['写方案', '买咖啡'])
 
@@ -234,7 +255,13 @@ test('reorders lists by drag and persists order; options default priority affect
   const manifestVersion = await harness.serviceWorker.evaluate(() => chrome.runtime.getManifest().version)
   await expect(options.locator('#version-badge')).toHaveText(`版本 ${manifestVersion}`)
   await expect(options.locator('#version-text')).toHaveText(`ext-work-todo v${manifestVersion}`)
-  await options.locator('#default-priority').selectOption('high')
+
+  // Options form selects use the same custom component and update the underlying native select.
+  await pickOption(options, 'interval', '5')
+  await expect(options.locator('#interval-button')).toContainText('5 分钟')
+  await expect(options.locator('#interval')).toHaveValue('5')
+
+  await pickOption(options, 'default-priority', 'high')
   await expect(options.locator('#toast')).toContainText('默认优先级已保存')
 
   const page = await harness.openPopup()
@@ -311,9 +338,9 @@ test('archive management supports search, list filter, restore targets, bulk act
   await page.locator('#archive-search').fill('')
 
   // Filter by list, restore one row into an explicit target list.
-  await page.locator('#archive-list-filter').selectOption({ label: '工作' })
+  await pickOption(page, 'archive-list-filter', '工作', { byLabel: true })
   await expect(page.locator('.archive-row')).toHaveCount(3)
-  await page.locator('#archive-restore-target').selectOption({ label: '生活' })
+  await pickOption(page, 'archive-restore-target', '生活', { byLabel: true })
   await page.locator('.archive-row', { hasText: '归档 A' }).getByRole('button', { name: '还原' }).click()
   await expect(page.locator('.archive-row')).toHaveCount(2)
   let stored = await harness.getStoredState()
@@ -321,7 +348,7 @@ test('archive management supports search, list filter, restore targets, bulk act
   expect(stored.tasks.find((task) => task.title === '归档 A')).toMatchObject({ archived: false, listId: lifeId })
 
   // Bulk restore the remaining visible work tasks back to their original list.
-  await page.locator('#archive-restore-target').selectOption('')
+  await pickOption(page, 'archive-restore-target', '原列表（不可用时回默认）', { byLabel: true })
   await page.locator('#archive-select-all').check()
   await expect(page.locator('#archive-bulk-restore')).toBeEnabled()
   await page.locator('#archive-bulk-restore').click()
@@ -333,7 +360,7 @@ test('archive management supports search, list filter, restore targets, bulk act
   expect(stored.tasks.find((task) => task.title === '归档 C')).toMatchObject({ archived: false, listId: workId })
 
   // Export the currently filtered archive result as CSV.
-  await page.locator('#archive-list-filter').selectOption({ label: '生活' })
+  await pickOption(page, 'archive-list-filter', '生活', { byLabel: true })
   await expect(page.locator('.archive-row')).toHaveCount(1)
   const downloadPromise = page.waitForEvent('download')
   await page.locator('#archive-export-btn').click()
@@ -348,7 +375,7 @@ test('archive management supports search, list filter, restore targets, bulk act
   expect(csv).not.toContain('归档 B')
 
   // Permanently delete the last archived task after confirmation.
-  await page.locator('#archive-list-filter').selectOption('all')
+  await pickOption(page, 'archive-list-filter', '全部列表', { byLabel: true })
   await page.locator('.archive-row', { hasText: '归档 E' }).locator('input[type="checkbox"]').check()
   await page.locator('#archive-bulk-delete').click()
   await expect(page.locator('#confirm-dialog')).toBeVisible()

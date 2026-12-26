@@ -275,10 +275,18 @@ async function openTaskEditor(page, title) {
 // Deliberately malformed as a real credential (valid format, unknown to the server); split so secret scanners stay quiet.
 const INVALID_TOKEN = ['dr_', 'invalidtoken', '000000000000000000000000'].join('')
 
+async function pickCustomOption(page, selectId, value) {
+  await page.locator(`#${selectId}-button`).click()
+  const listbox = page.locator(`#${selectId}-options`)
+  await listbox.waitFor({ state: 'visible' })
+  await listbox.locator(`[role="option"][data-value="${value}"]`).click()
+  await listbox.waitFor({ state: 'hidden' })
+}
+
 async function saveConfigUi(app, page, { tokenValue, interval = 0.5, customBaseUrl = null } = {}) {
   if (customBaseUrl) await page.locator('#base-url').fill(customBaseUrl)
   if (tokenValue !== undefined) await page.locator('#token').fill(tokenValue)
-  await page.locator('#interval').selectOption(String(interval))
+  await pickCustomOption(page, 'interval', String(interval))
   const before = await getStatus(app)
   await page.locator('#save-config-btn').click()
   const deadline = Date.now() + 25_000
@@ -323,7 +331,7 @@ async function taskTitles(app) {
 }
 
 async function setDefaultPriorityUi(app, value) {
-  await app.control.locator('#default-priority').selectOption(value)
+  await pickCustomOption(app.control, 'default-priority', value)
   await waitFor(
     app,
     async () => {

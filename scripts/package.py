@@ -29,6 +29,7 @@ REQUIRED_RUNTIME_FILES = [
     "popup.html",
     "popup.css",
     "popup.js",
+    "select.css",
     "options.html",
     "options.css",
     "options.js",

@@ -6,6 +6,7 @@ import {
 } from './src/config.js'
 import { effectiveDefaultPriority } from './src/domain.js'
 import { MSG, clear, formatDateTime, h, send, sendCommand, showToast } from './src/ui-shared.js'
+import { enhanceSelects } from './src/custom-select.js'
 
 const byId = (id) => document.getElementById(id)
 
@@ -546,6 +547,7 @@ function bindEvents() {
 }
 
 async function init() {
+  enhanceSelects()
   bindEvents()
   try {
     const manifest = chrome.runtime.getManifest()

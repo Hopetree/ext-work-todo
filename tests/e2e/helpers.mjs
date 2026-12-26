@@ -1,4 +1,4 @@
-import { chromium } from '@playwright/test'
+import { chromium, expect } from '@playwright/test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -86,6 +86,21 @@ export async function addTask(page, title) {
   await input.fill(title)
   await input.press('Enter')
   await page.locator('.task-card', { hasText: title }).first().waitFor()
+}
+
+/**
+ * Pick an option from an enhanced select by its underlying value (tokens such
+ * as "high", "completed", "archived") or by its visible label.
+ */
+export async function pickOption(page, selectId, target, { byLabel = false } = {}) {
+  await page.locator(`#${selectId}-button`).click()
+  const listbox = page.locator(`#${selectId}-options`)
+  await expect(listbox).toBeVisible()
+  const option = byLabel
+    ? listbox.getByRole('option', { name: target, exact: true })
+    : listbox.locator(`[role="option"][data-value="${target}"]`)
+  await option.click()
+  await expect(listbox).toBeHidden()
 }
 
 export async function openTaskEditor(page, title) {

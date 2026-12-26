@@ -25,6 +25,7 @@ import {
   sendCommand,
   showToast,
 } from './src/ui-shared.js'
+import { enhanceSelects } from './src/custom-select.js'
 
 const byId = (id) => document.getElementById(id)
 
@@ -1570,5 +1571,6 @@ function bindEvents() {
   })
 }
 
+enhanceSelects()
 bindEvents()
 void refreshSnapshot()
