@@ -9,7 +9,8 @@ export const PRIORITY_WEIGHT = Object.freeze({ high: 3, medium: 2, low: 1 })
 export const PRIORITY_LABELS = Object.freeze({ high: '高', medium: '中', low: '低' })
 export const DEFAULT_PRIORITY = 'medium'
 export const DEFAULT_LIST_NAME = '收件箱'
-export const SETTING_KEYS = Object.freeze(['defaultPriority', 'reportDraft', 'reportUpdatedAt'])
+export const DEFAULT_PROJECT_NAME = '工作待办'
+export const SETTING_KEYS = Object.freeze(['defaultPriority', 'projectName', 'reportDraft', 'reportUpdatedAt'])
 export const REPORT_TITLE = '本周工作'
 export const PROGRESS_BAND_LABELS = Object.freeze({
   zero: '未开始',
@@ -21,6 +22,7 @@ export const PROGRESS_BAND_LABELS = Object.freeze({
 
 export const LIMITS = Object.freeze({
   listName: 80,
+  projectName: 40,
   title: 200,
   notes: 20000,
   tags: 20,
@@ -167,6 +169,25 @@ function validateListName(value) {
     fail('invalid_list_name', `列表名称不能超过 ${LIMITS.listName} 个字符`)
   }
   return name
+}
+
+export function validateProjectName(value) {
+  if (typeof value !== 'string') fail('invalid_project_name', '显示名称必须是文本')
+  const name = value.trim().replace(/\s+/g, ' ')
+  if (!name) fail('invalid_project_name', '显示名称不能为空')
+  if (name.length > LIMITS.projectName) {
+    fail('invalid_project_name', `显示名称不能超过 ${LIMITS.projectName} 个字符`)
+  }
+  return name
+}
+
+export function effectiveProjectName(settings) {
+  const value = settings?.projectName
+  if (typeof value === 'string') {
+    const name = value.trim().replace(/\s+/g, ' ')
+    if (name && name.length <= LIMITS.projectName) return name
+  }
+  return DEFAULT_PROJECT_NAME
 }
 
 function validateNotes(value) {
@@ -600,6 +621,17 @@ export function setDefaultPriority(state, payload = {}) {
   }
 }
 
+export function setProjectName(state, payload = {}) {
+  const name = validateProjectName(payload.name)
+  return {
+    state: {
+      ...state,
+      settings: { ...state.settings, projectName: name },
+    },
+    result: { projectName: name },
+  }
+}
+
 export function saveReportDraft(state, payload = {}, ctx = {}) {
   const text = typeof payload.text === 'string' ? payload.text : fail('invalid_report', '周报草稿必须是文本')
   if (text.length > LIMITS.report) fail('invalid_report', `周报草稿不能超过 ${LIMITS.report} 个字符`)
@@ -629,6 +661,7 @@ export const COMMANDS = Object.freeze({
   'task:delete-archived': deleteArchivedTasks,
   'task:reorder': reorderTasks,
   'settings:set-default-priority': setDefaultPriority,
+  'settings:set-project-name': setProjectName,
   'report:save': saveReportDraft,
 })
 
@@ -1017,6 +1050,12 @@ export function normalizeSettingsEntries(entries) {
     if (typeof value !== 'string') continue
     if (key === 'defaultPriority') {
       if (PRIORITIES.includes(value)) settings.defaultPriority = value
+    } else if (key === 'projectName') {
+      try {
+        settings.projectName = validateProjectName(value)
+      } catch {
+        // Invalid remote settings fall back to the default display name.
+      }
     } else if (key === 'reportDraft') {
       if (value.length <= LIMITS.report) settings.reportDraft = value
     } else if (key === 'reportUpdatedAt') {
@@ -1038,6 +1077,7 @@ export function normalizeSettingForStorage(key, value) {
     if (!PRIORITIES.includes(text)) fail('invalid_setting', '默认优先级无效')
     return text
   }
+  if (key === 'projectName') return validateProjectName(text)
   if (key === 'reportDraft') {
     if (text.length > LIMITS.report) fail('invalid_setting', '周报草稿过长')
     return text

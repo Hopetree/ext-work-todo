@@ -7,7 +7,7 @@
 | 集合（默认名，可在设置页修改） | 模式 | 内容 |
 | --- | --- | --- |
 | `ext-work-todo.data` | `doc` | 记录 ID 为 `list-<uuid>` 或 `task-<uuid>`，载荷是完整的列表/任务 JSON 文档（`schemaVersion: 1`、`kind: "list" \| "task"`）。 |
-| `ext-work-todo.settings` | `kv` | 键 `defaultPriority`、`reportDraft`、`reportUpdatedAt`；只有用户实际修改过的配置才写入，因此全新安装不会伪造“本地已有数据”。 |
+| `ext-work-todo.settings` | `kv` | 键 `defaultPriority`、`projectName`、`reportDraft`、`reportUpdatedAt`；只有用户实际修改过的配置才写入，因此全新安装不会伪造“本地已有数据”。 |
 
 - 数据集合必须为 `doc`、设置集合必须为 `kv`，两者不能同名；集合模式创建后不可修改。
 - 集合名规则：`^[a-z0-9][a-z0-9._-]{0,63}$`。

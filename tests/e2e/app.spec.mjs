@@ -425,6 +425,41 @@ test('reorders lists by drag and persists order; options default priority affect
   expect(harness.errors).toEqual([])
 })
 
+test('popup display name defaults to 工作待办 and can be configured from options', async () => {
+  harness = await ExtensionHarness.launch()
+  let popup = await harness.openPopup()
+  await expect(popup.locator('#brand-name')).toHaveText('工作待办')
+  await expect(popup).toHaveTitle('工作待办')
+
+  const options = await harness.openOptions()
+  await expect(options.locator('#project-name')).toHaveValue('工作待办')
+
+  // Empty names are rejected inline and keep focus on the field.
+  await options.locator('#project-name').fill('   ')
+  await options.locator('#save-project-name-btn').click()
+  await expect(options.locator('#project-name-error')).toHaveText('显示名称不能为空')
+  await expect(options.locator('#project-name')).toBeFocused()
+
+  // Whitespace is trimmed/collapsed, saved as a KV setting, and broadcast live to the open popup.
+  await options.locator('#project-name').fill('  我的   工作台  ')
+  await options.locator('#save-project-name-btn').click()
+  await expect(options.locator('#toast')).toContainText('Popup 显示名称已保存')
+  await expect(options.locator('#project-name-error')).toBeHidden()
+  await expect(options.locator('#project-name')).toHaveValue('我的 工作台')
+  await expect(popup.locator('#brand-name')).toHaveText('我的 工作台')
+  await expect(popup).toHaveTitle('我的 工作台')
+  expect((await harness.getStoredState()).settings.projectName).toBe('我的 工作台')
+
+  // Reopening both pages keeps the configured name.
+  await popup.close()
+  await options.close()
+  popup = await harness.openPopup()
+  await expect(popup.locator('#brand-name')).toHaveText('我的 工作台')
+  const reopenedOptions = await harness.openOptions()
+  await expect(reopenedOptions.locator('#project-name')).toHaveValue('我的 工作台')
+  expect(harness.errors).toEqual([])
+})
+
 test('archive management supports search, list filter, restore targets, bulk actions, deletion, and CSV export', async () => {
   harness = await ExtensionHarness.launch()
   const page = await harness.openPopup()

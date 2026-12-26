@@ -6,6 +6,7 @@ import {
   activeLists,
   allTags,
   countActiveFilters,
+  effectiveProjectName,
   archiveToCsv,
   buildWeeklyReport,
   compareTasks,
@@ -32,6 +33,7 @@ import { enhanceSelects } from './src/custom-select.js'
 const byId = (id) => document.getElementById(id)
 
 const elements = {
+  brandName: byId('brand-name'),
   syncChip: byId('sync-chip'),
   syncLabel: byId('sync-label'),
   banner: byId('banner'),
@@ -239,6 +241,10 @@ function syncChipText(status) {
 
 function renderTopbar() {
   const status = snapshot.status
+  const projectName = effectiveProjectName(activeState().settings)
+  elements.brandName.textContent = projectName
+  elements.brandName.title = projectName
+  document.title = projectName
   elements.syncChip.dataset.state = status.configured ? status.state : 'unconfigured'
   elements.syncLabel.textContent = syncChipText(status)
   elements.syncChip.title = '打开 DataRoost 同步设置'

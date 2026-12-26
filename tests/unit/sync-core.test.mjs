@@ -113,13 +113,15 @@ test('full seed covers every live record and only explicitly set settings', () =
   state = applyCommand(state, 'task:create', { title: 'A' }, c).state
   state = applyCommand(state, 'list:delete', { listId: state.lists[0].id }, c).state
   state = applyCommand(state, 'report:save', { text: '草稿' }, c).state
+  state = applyCommand(state, 'settings:set-project-name', { name: '我的待办' }, c).state
   const ops = fullSeedOps(state, c.now)
   assert.deepEqual(ops.map((op) => `${op.kind}:${op.op}:${op.id || op.key}`).sort(), [
+    'kv:set:projectName',
     `doc:put:${state.lists[0].id}`,
     `doc:put:${state.tasks[0].id}`,
     'kv:set:reportDraft',
     'kv:set:reportUpdatedAt',
-  ])
+  ].sort())
 })
 
 test('replica reconciliation rebuilds entities, conflict inbox, settings and issues', () => {

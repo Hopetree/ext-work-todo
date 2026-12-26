@@ -5,7 +5,7 @@ import {
   normalizeBaseUrl,
   validateInterval,
 } from './src/config.js'
-import { effectiveDefaultPriority } from './src/domain.js'
+import { effectiveDefaultPriority, effectiveProjectName, validateProjectName } from './src/domain.js'
 import { MSG, clear, formatDateTime, h, send, sendCommand, showToast } from './src/ui-shared.js'
 import { enhanceSelects } from './src/custom-select.js'
 
@@ -14,6 +14,10 @@ const byId = (id) => document.getElementById(id)
 const elements = {
   loadError: byId('load-error'),
   defaultPriority: byId('default-priority'),
+  projectNameForm: byId('project-name-form'),
+  projectName: byId('project-name'),
+  saveProjectNameBtn: byId('save-project-name-btn'),
+  projectNameError: byId('project-name-error'),
   syncStateBadge: byId('sync-state-badge'),
   statusLastSync: byId('status-last-sync'),
   statusTrigger: byId('status-trigger'),
@@ -86,6 +90,7 @@ const CONFLICT_KIND_LABELS = {
 let snapshot = null
 let busy = false
 let formDirty = false
+let projectNameDirty = false
 
 function toast(message, kind = 'info', duration = 2800) {
   showToast(elements.toast, message, kind, duration)
@@ -115,8 +120,12 @@ function render() {
 }
 
 function renderPreferences() {
-  if (document.activeElement === elements.defaultPriority) return
-  elements.defaultPriority.value = effectiveDefaultPriority(snapshot.app.settings)
+  if (document.activeElement !== elements.defaultPriority) {
+    elements.defaultPriority.value = effectiveDefaultPriority(snapshot.app.settings)
+  }
+  if (!projectNameDirty && document.activeElement !== elements.projectName) {
+    elements.projectName.value = effectiveProjectName(snapshot.app.settings)
+  }
 }
 
 function renderConfigForm() {
@@ -332,6 +341,36 @@ async function changeDefaultPriority() {
   }
 }
 
+function showProjectNameError(message) {
+  elements.projectNameError.textContent = message
+  elements.projectNameError.hidden = !message
+}
+
+async function saveProjectName(event) {
+  event.preventDefault()
+  showProjectNameError('')
+  let name
+  try {
+    name = validateProjectName(elements.projectName.value)
+  } catch (error) {
+    showProjectNameError(error.message)
+    elements.projectName.focus()
+    return
+  }
+  elements.saveProjectNameBtn.disabled = true
+  try {
+    const response = await sendCommand('settings:set-project-name', { name })
+    projectNameDirty = false
+    elements.projectName.value = name
+    applySnapshot(response.snapshot)
+    toast('Popup 显示名称已保存', 'success')
+  } catch (error) {
+    showProjectNameError(error.message)
+  } finally {
+    elements.saveProjectNameBtn.disabled = false
+  }
+}
+
 async function saveConfig(event) {
   event.preventDefault()
   showConfigError('')
@@ -498,6 +537,11 @@ function markFormDirty() {
 
 function bindEvents() {
   elements.defaultPriority.addEventListener('change', changeDefaultPriority)
+  elements.projectNameForm.addEventListener('submit', saveProjectName)
+  elements.projectName.addEventListener('input', () => {
+    projectNameDirty = true
+    showProjectNameError('')
+  })
   elements.form.addEventListener('submit', saveConfig)
   elements.syncNowBtn.addEventListener('click', syncNow)
 

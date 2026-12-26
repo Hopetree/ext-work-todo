@@ -9,7 +9,9 @@ import {
   createList,
   createTask,
   DEFAULT_FILTERS,
+  DEFAULT_PROJECT_NAME,
   defaultDueDate,
+  effectiveProjectName,
   deleteArchivedTasks,
   deleteList,
   docToList,
@@ -33,6 +35,7 @@ import {
   restoreTasks,
   saveReportDraft,
   setDefaultPriority,
+  setProjectName,
   setTaskCompleted,
   setTaskProgress,
   setTaskSuspended,
@@ -526,6 +529,31 @@ test('weekly report groups by active list, includes completed tasks, and exclude
 
   const empty = buildWeeklyReport({ lists: [], tasks: [] })
   assert.equal(empty, '本周工作：\n（暂无未归档、未挂起的任务）')
+})
+
+test('popup display name defaults to 工作待办, is configurable, validated, and normalized', () => {
+  assert.equal(DEFAULT_PROJECT_NAME, '工作待办')
+  assert.equal(effectiveProjectName({}), '工作待办')
+  assert.equal(effectiveProjectName(undefined), '工作待办')
+  assert.equal(effectiveProjectName({ projectName: '   ' }), '工作待办')
+  assert.equal(effectiveProjectName({ projectName: 'x'.repeat(41) }), '工作待办')
+  assert.equal(effectiveProjectName({ projectName: '  我的   工作台  ' }), '我的 工作台')
+
+  let state = emptyState()
+  state = setProjectName(state, { name: '  我的   工作台  ' }).state
+  assert.equal(state.settings.projectName, '我的 工作台')
+  assert.equal(effectiveProjectName(state.settings), '我的 工作台')
+  assert.throws(() => setProjectName(state, { name: '   ' }), (error) => error.code === 'invalid_project_name')
+  assert.throws(() => setProjectName(state, { name: 'x'.repeat(41) }), (error) => error.code === 'invalid_project_name')
+  assert.throws(() => setProjectName(state, { name: 123 }), (error) => error.code === 'invalid_project_name')
+
+  const { settings } = normalizeSettingsEntries([
+    ['projectName', '  项目   看板 '],
+    ['defaultPriority', 'high'],
+  ])
+  assert.deepEqual(settings, { defaultPriority: 'high', projectName: '项目 看板' })
+  const invalid = normalizeSettingsEntries([['projectName', '  ']])
+  assert.deepEqual(invalid.settings, {})
 })
 
 test('report drafts, default priority setting, and normalization are persisted only when set', () => {
