@@ -1,0 +1,451 @@
+import { test, expect } from '@playwright/test'
+import fs from 'node:fs'
+import {
+  ExtensionHarness,
+  addDays,
+  addTask,
+  expectedFriday,
+  openTaskEditor,
+  todayLocalDateKey,
+} from './helpers.mjs'
+
+let harness
+
+test.afterEach(async () => {
+  if (harness) {
+    await harness.close()
+    harness = null
+  }
+})
+
+test('loads unpacked, manages lists, creates tasks with defaults, archives on list deletion, and restores tasks', async () => {
+  harness = await ExtensionHarness.launch()
+  const page = await harness.openPopup()
+
+  await expect(page.locator('#sync-label')).toHaveText('未配置同步')
+  await expect(page.locator('#task-empty')).toContainText('还没有任务列表')
+
+  // Quick add creates an inbox and places the newest task first.
+  await addTask(page, '任务 A')
+  await expect(page.locator('.list-name')).toHaveText(['收件箱'])
+  await addTask(page, '任务 B')
+  await expect(page.locator('.task-title')).toHaveText(['任务 B', '任务 A'])
+
+  // Defaults come from settings and the current week's Friday.
+  await openTaskEditor(page, '任务 A')
+  await expect(page.locator('#task-priority')).toHaveValue('medium')
+  await expect(page.locator('#task-due-date')).toHaveValue(expectedFriday())
+  await page.locator('#task-dialog [data-close-dialog="task-dialog"]').first().click()
+  await expect(page.locator('#task-dialog')).not.toHaveAttribute('open', '')
+
+  // Create, rename, switch, and delete lists.
+  await page.locator('#add-list-btn').click()
+  await page.locator('#list-name').fill('工作')
+  await page.locator('#list-form button[type="submit"]').click()
+  await expect(page.locator('#list-dialog')).not.toHaveAttribute('open', '')
+  await expect(page.locator('.list-name')).toHaveText(['收件箱', '工作'])
+  await addTask(page, '工作任务')
+  await expect(page.locator('.task-title')).toHaveText(['工作任务'])
+
+  await page.locator('.list-item', { hasText: '工作' }).locator('.list-select').click()
+  await page.locator('.list-item', { hasText: '收件箱' }).locator('.list-select').click()
+  await expect(page.locator('.task-title')).toHaveText(['任务 B', '任务 A'])
+
+  const workItem = page.locator('.list-item', { hasText: '工作' }).first()
+  await workItem.hover()
+  await workItem.getByRole('button', { name: '重命名列表「工作」' }).click()
+  await page.locator('#list-name').fill('项目')
+  await page.locator('#list-form button[type="submit"]').click()
+  await expect(page.locator('.list-name')).toHaveText(['收件箱', '项目'])
+
+  const projectItem = page.locator('.list-item', { hasText: '项目' }).first()
+  await projectItem.hover()
+  await projectItem.getByRole('button', { name: '删除列表「项目」' }).click()
+  await expect(page.locator('#confirm-dialog')).toBeVisible()
+  await page.locator('#confirm-ok').click()
+  await expect(page.locator('.list-name')).toHaveText(['收件箱'])
+  await expect(page.locator('#tab-archive-count')).toHaveText('1')
+
+  // The deleted list's active task was archived, not permanently deleted.
+  await page.getByRole('tab', { name: /已归档/ }).click()
+  await expect(page.locator('.archive-title')).toHaveText(['工作任务'])
+  await page.locator('.archive-row', { hasText: '工作任务' }).getByRole('button', { name: '还原' }).click()
+  await expect(page.locator('#tab-archive-count')).toHaveText('0')
+  await expect(page.locator('.archive-row')).toHaveCount(0)
+
+  await page.getByRole('tab', { name: /^任务/ }).click()
+  await expect(page.locator('.task-title')).toHaveText(['工作任务', '任务 B', '任务 A'])
+
+  const stored = await harness.getStoredState()
+  const restored = stored.tasks.find((task) => task.title === '工作任务')
+  expect(restored.archived).toBe(false)
+  expect(restored.listId).toBe(stored.lists.find((list) => list.name === '收件箱').id)
+  expect(stored.lists.find((list) => list.name === '项目').deletedAt).toBeTruthy()
+  expect(harness.errors).toEqual([])
+})
+
+test('edits tasks, couples progress and completion, suspends, and persists manual drag order', async () => {
+  harness = await ExtensionHarness.launch()
+  const page = await harness.openPopup()
+  await addTask(page, '第一')
+  await addTask(page, '第二')
+  await expect(page.locator('.task-title')).toHaveText(['第二', '第一'])
+
+  await openTaskEditor(page, '第一')
+  await page.locator('#task-title').fill('第一（改）')
+  await page.locator('#task-priority').selectOption('high')
+  const newDue = addDays(todayLocalDateKey(), 4)
+  await page.locator('#task-due-date').fill(newDue)
+  await page.locator('#task-tags').fill('工作, 本周, 工作')
+  await page.locator('#task-notes').fill('备注 Alpha\n第二行')
+  await page.locator('#task-progress-number').fill('60')
+  await expect(page.locator('#task-progress-range')).toHaveValue('60')
+  await expect(page.locator('#task-progress-label')).toContainText('60%')
+  await page.locator('#task-save-btn').click()
+  await expect(page.locator('#task-dialog')).not.toHaveAttribute('open', '')
+
+  const editedCard = page.locator('.task-card', { hasText: '第一（改）' })
+  await expect(editedCard.locator('.tag-chip')).toHaveText(['#工作', '#本周'])
+  await expect(editedCard.locator('.due-date')).toContainText(newDue)
+  await expect(editedCard.locator('.progress-value')).toHaveText('60%')
+  await expect(editedCard.locator('.pill-high')).toBeVisible()
+
+  // Drag the first task above the second one within the same group.
+  const secondCard = page.locator('.task-card', { hasText: '第二' })
+  await editedCard.locator('.drag-handle').dragTo(secondCard, { targetPosition: { x: 100, y: 4 } })
+  await expect(page.locator('.task-title')).toHaveText(['第一（改）', '第二'])
+  expect((await harness.getStoredState()).tasks.find((task) => task.title === '第一（改）').order).toBeLessThan(
+    (await harness.getStoredState()).tasks.find((task) => task.title === '第二').order,
+  )
+
+  // Checkbox completes the task and sets progress to 100%.
+  await page.locator('.task-card', { hasText: '第一（改）' }).locator('.task-check').check()
+  await expect(page.locator('.task-title')).toHaveText(['第二', '第一（改）'])
+  let stored = await harness.getStoredState()
+  expect(stored.tasks.find((task) => task.title === '第一（改）')).toMatchObject({ progress: 100, completed: true })
+
+  // Lowering progress below 100% automatically reopens the task.
+  await openTaskEditor(page, '第一（改）')
+  await page.locator('#task-progress-range').fill('50')
+  await expect(page.locator('#task-progress-number')).toHaveValue('50')
+  await expect(page.locator('#task-progress-label')).toContainText('未完成')
+  await page.locator('#task-save-btn').click()
+  stored = await harness.getStoredState()
+  expect(stored.tasks.find((task) => task.title === '第一（改）')).toMatchObject({ progress: 50, completed: false })
+  await expect(page.locator('.task-title')).toHaveText(['第一（改）', '第二'])
+
+  // Suspend/resume moves a task after unsuspended tasks.
+  const firstCard = page.locator('.task-card', { hasText: '第一（改）' })
+  await firstCard.getByRole('button', { name: '挂起', exact: true }).click()
+  await expect(page.locator('.task-title')).toHaveText(['第二', '第一（改）'])
+  await expect(page.locator('.task-card', { hasText: '第一（改）' }).locator('.pill-suspended')).toBeVisible()
+  await page.locator('.task-card', { hasText: '第一（改）' }).getByRole('button', { name: '取消挂起' }).click()
+  await expect(page.locator('.task-title')).toHaveText(['第一（改）', '第二'])
+
+  // Keyboard accessibility: Alt+ArrowDown moves within the same group.
+  await page.locator('.task-card', { hasText: '第一（改）' }).locator('.drag-handle').focus()
+  await page.keyboard.press('Alt+ArrowDown')
+  await expect(page.locator('.task-title')).toHaveText(['第二', '第一（改）'])
+
+  // Reopen the popup: all state persists.
+  await page.close()
+  const reopened = await harness.openPopup()
+  await expect(reopened.locator('.task-title')).toHaveText(['第二', '第一（改）'])
+  await expect(reopened.locator('.task-card', { hasText: '第一（改）' }).locator('.progress-value')).toHaveText('50%')
+  await expect(reopened.locator('.tag-chip')).toHaveText(['#工作', '#本周'])
+  expect(harness.errors).toEqual([])
+})
+
+test('searches title and notes, combines filters, and clears them in one click', async () => {
+  harness = await ExtensionHarness.launch()
+  const page = await harness.openPopup()
+
+  await addTask(page, '写方案')
+  await openTaskEditor(page, '写方案')
+  await page.locator('#task-priority').selectOption('high')
+  await page.locator('#task-tags').fill('sync, docs')
+  await page.locator('#task-notes').fill('涉及 DataRoost 冲突处理')
+  await page.locator('#task-save-btn').click()
+
+  await addTask(page, '买咖啡')
+  await openTaskEditor(page, '买咖啡')
+  await page.locator('#task-tags').fill('life')
+  await page.locator('#task-notes').fill('周末采购')
+  await page.locator('#task-save-btn').click()
+  const coffeeCard = page.locator('.task-card', { hasText: '买咖啡' })
+  await coffeeCard.locator('.task-check').check()
+  await coffeeCard.getByRole('button', { name: '挂起', exact: true }).click()
+
+  await addTask(page, '整理资料')
+  await openTaskEditor(page, '整理资料')
+  await page.locator('#task-tags').fill('sync')
+  await page.locator('#task-save-btn').click()
+  await page.locator('.task-card', { hasText: '整理资料' }).getByRole('button', { name: '归档', exact: true }).click()
+
+  // Default hides the archived task. Manual order puts the first-created task ahead of the second.
+  await expect(page.locator('.task-title')).toHaveText(['写方案', '买咖啡'])
+
+  // Keyword search matches notes (case-insensitive) in real time.
+  await page.locator('#task-search').fill('dataroost')
+  await expect(page.locator('.task-title')).toHaveText(['写方案'])
+  await expect(page.locator('#filter-clear-btn')).toBeVisible()
+  await page.locator('#task-search').fill('周末')
+  await expect(page.locator('.task-title')).toHaveText(['买咖啡'])
+
+  // One click clears the query and all filters.
+  await page.locator('#filter-clear-btn').click()
+  await expect(page.locator('#task-search')).toHaveValue('')
+  await expect(page.locator('.task-title')).toHaveText(['写方案', '买咖啡'])
+
+  await page.locator('#filter-toggle').click()
+  await page.locator('#filter-completion').selectOption('completed')
+  await expect(page.locator('.task-title')).toHaveText(['买咖啡'])
+  await page.locator('#filter-suspension').selectOption('suspended')
+  await expect(page.locator('.task-title')).toHaveText(['买咖啡'])
+  await page.locator('#filter-priority').selectOption('high')
+  await expect(page.locator('.task-title')).toHaveCount(0)
+  await expect(page.locator('#task-empty')).toContainText('没有匹配当前筛选的任务')
+  await expect(page.locator('#filter-badge')).toHaveText('3')
+
+  await page.locator('#filter-panel-clear').click()
+  await page.locator('#filter-archive').selectOption('archived')
+  await page.locator('#filter-tags .tag-option', { hasText: '#sync' }).locator('input').check()
+  await expect(page.locator('.task-title')).toHaveText(['整理资料'])
+  await page.locator('#filter-archive').selectOption('all')
+  await page.locator('#filter-tags .tag-option', { hasText: '#docs' }).locator('input').check()
+  await expect(page.locator('.task-title')).toHaveText(['写方案'])
+  await expect(page.locator('#filter-badge')).toHaveText('2')
+
+  // Removing a filter chip updates results immediately.
+  await page.locator('#active-filters .chip', { hasText: '归档：全部' }).getByRole('button').click()
+  await expect(page.locator('.task-title')).toHaveText(['写方案'])
+  await page.locator('#filter-clear-btn').click()
+  await expect(page.locator('.task-title')).toHaveText(['写方案', '买咖啡'])
+
+  // Search does not modify stored task data.
+  const stored = await harness.getStoredState()
+  expect(stored.tasks.find((task) => task.title === '写方案').notes).toBe('涉及 DataRoost 冲突处理')
+  expect(harness.errors).toEqual([])
+})
+
+test('reorders lists by drag and persists order; options default priority affects new tasks', async () => {
+  harness = await ExtensionHarness.launch()
+  const options = await harness.openOptions()
+  await options.locator('#default-priority').selectOption('high')
+  await expect(options.locator('#toast')).toContainText('默认优先级已保存')
+
+  const page = await harness.openPopup()
+  await page.locator('#add-list-btn').click()
+  await page.locator('#list-name').fill('工作')
+  await page.locator('#list-form button[type="submit"]').click()
+  await page.locator('#add-list-btn').click()
+  await page.locator('#list-name').fill('生活')
+  await page.locator('#list-form button[type="submit"]').click()
+  await page.locator('#add-list-btn').click()
+  await page.locator('#list-name').fill('稍后')
+  await page.locator('#list-form button[type="submit"]').click()
+  await expect(page.locator('.list-name')).toHaveText(['工作', '生活', '稍后'])
+
+  await addTask(page, '高优先级默认任务')
+  await expect(page.locator('.task-card .pill-high')).toBeVisible()
+  expect((await harness.getStoredState()).tasks[0].priority).toBe('high')
+
+  // Drag "稍后" above "工作".
+  const later = page.locator('.list-item', { hasText: '稍后' })
+  const work = page.locator('.list-item', { hasText: '工作' })
+  await later.locator('.drag-handle').dragTo(work, { targetPosition: { x: 40, y: 3 } })
+  await expect(page.locator('.list-name')).toHaveText(['稍后', '工作', '生活'])
+  await page.close()
+
+  const reopened = await harness.openPopup()
+  await expect(reopened.locator('.list-name')).toHaveText(['稍后', '工作', '生活'])
+  const stored = await harness.getStoredState()
+  const activeOrder = stored.lists
+    .filter((list) => !list.deletedAt)
+    .sort((a, b) => a.order - b.order)
+    .map((list) => list.name)
+  expect(activeOrder).toEqual(['稍后', '工作', '生活'])
+
+  // Keyboard reorder on the list handle works as an accessible alternative.
+  await reopened.locator('.list-item', { hasText: '生活' }).locator('.drag-handle').focus()
+  await reopened.keyboard.press('Alt+ArrowUp')
+  await expect(reopened.locator('.list-name')).toHaveText(['稍后', '生活', '工作'])
+  expect(harness.errors).toEqual([])
+})
+
+test('archive management supports search, list filter, restore targets, bulk actions, deletion, and CSV export', async () => {
+  harness = await ExtensionHarness.launch()
+  const page = await harness.openPopup()
+
+  await page.locator('#add-list-btn').click()
+  await page.locator('#list-name').fill('工作')
+  await page.locator('#list-form button[type="submit"]').click()
+  await page.locator('#add-list-btn').click()
+  await page.locator('#list-name').fill('生活')
+  await page.locator('#list-form button[type="submit"]').click()
+
+  const work = page.locator('.list-item', { hasText: '工作' }).first()
+  await work.locator('.list-select').click()
+  for (const title of ['归档 A', '归档 B', '归档 C']) {
+    await addTask(page, title)
+  }
+  for (const title of ['归档 A', '归档 B', '归档 C']) {
+    await page.locator('.task-card', { hasText: title }).getByRole('button', { name: '归档', exact: true }).click()
+  }
+  await page.locator('.list-item', { hasText: '生活' }).first().locator('.list-select').click()
+  await addTask(page, '归档 E')
+  await page.locator('.task-card', { hasText: '归档 E' }).getByRole('button', { name: '归档', exact: true }).click()
+  await expect(page.locator('#tab-archive-count')).toHaveText('4')
+
+  await page.getByRole('tab', { name: /已归档/ }).click()
+  await expect(page.locator('.archive-row')).toHaveCount(4)
+  await expect(page.locator('#archive-count')).toContainText('共 4 条归档任务')
+
+  // Search archived tasks by title and notes.
+  await page.locator('#archive-search').fill('归档 B')
+  await expect(page.locator('.archive-row')).toHaveCount(1)
+  await expect(page.locator('.archive-title')).toHaveText(['归档 B'])
+  await page.locator('#archive-search').fill('')
+
+  // Filter by list, restore one row into an explicit target list.
+  await page.locator('#archive-list-filter').selectOption({ label: '工作' })
+  await expect(page.locator('.archive-row')).toHaveCount(3)
+  await page.locator('#archive-restore-target').selectOption({ label: '生活' })
+  await page.locator('.archive-row', { hasText: '归档 A' }).getByRole('button', { name: '还原' }).click()
+  await expect(page.locator('.archive-row')).toHaveCount(2)
+  let stored = await harness.getStoredState()
+  const lifeId = stored.lists.find((list) => list.name === '生活' && !list.deletedAt).id
+  expect(stored.tasks.find((task) => task.title === '归档 A')).toMatchObject({ archived: false, listId: lifeId })
+
+  // Bulk restore the remaining visible work tasks back to their original list.
+  await page.locator('#archive-restore-target').selectOption('')
+  await page.locator('#archive-select-all').check()
+  await expect(page.locator('#archive-bulk-restore')).toBeEnabled()
+  await page.locator('#archive-bulk-restore').click()
+  await expect(page.locator('.archive-row')).toHaveCount(0)
+  await expect(page.locator('#tab-archive-count')).toHaveText('1')
+  stored = await harness.getStoredState()
+  const workId = stored.lists.find((list) => list.name === '工作' && !list.deletedAt).id
+  expect(stored.tasks.find((task) => task.title === '归档 B')).toMatchObject({ archived: false, listId: workId })
+  expect(stored.tasks.find((task) => task.title === '归档 C')).toMatchObject({ archived: false, listId: workId })
+
+  // Export the currently filtered archive result as CSV.
+  await page.locator('#archive-list-filter').selectOption({ label: '生活' })
+  await expect(page.locator('.archive-row')).toHaveCount(1)
+  const downloadPromise = page.waitForEvent('download')
+  await page.locator('#archive-export-btn').click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toMatch(/^ext-work-todo-archived-\d{4}-\d{2}-\d{2}\.csv$/)
+  const filePath = await download.path()
+  const csv = fs.readFileSync(filePath, 'utf8')
+  expect(csv.charCodeAt(0)).toBe(0xfeff)
+  expect(csv).toContain('标题,所属列表,优先级,截止日期,进度(%),标签,备注,挂起,创建时间,更新时间,归档时间')
+  expect(csv).toContain('归档 E')
+  expect(csv).toContain('生活')
+  expect(csv).not.toContain('归档 B')
+
+  // Permanently delete the last archived task after confirmation.
+  await page.locator('#archive-list-filter').selectOption('all')
+  await page.locator('.archive-row', { hasText: '归档 E' }).locator('input[type="checkbox"]').check()
+  await page.locator('#archive-bulk-delete').click()
+  await expect(page.locator('#confirm-dialog')).toBeVisible()
+  await page.locator('#confirm-ok').click()
+  await expect(page.locator('#tab-archive-count')).toHaveText('0')
+  await expect(page.locator('#archive-empty')).toContainText('还没有归档任务')
+  stored = await harness.getStoredState()
+  expect(stored.tasks.some((task) => task.title === '归档 E')).toBe(false)
+
+  // Restored tasks are visible in their lists again.
+  await page.getByRole('tab', { name: /^任务/ }).click()
+  await page.locator('.list-item', { hasText: '工作' }).first().locator('.list-select').click()
+  await expect(page.locator('.task-title')).toHaveText(['归档 C', '归档 B'])
+  expect(harness.errors).toEqual([])
+})
+
+test('weekly report groups active tasks, excludes archived and suspended, supports edit, regenerate, and copy', async () => {
+  harness = await ExtensionHarness.launch()
+  const page = await harness.openPopup()
+
+  await page.locator('#add-list-btn').click()
+  await page.locator('#list-name').fill('工作')
+  await page.locator('#list-form button[type="submit"]').click()
+  await page.locator('#add-list-btn').click()
+  await page.locator('#list-name').fill('生活')
+  await page.locator('#list-form button[type="submit"]').click()
+  await page.locator('#add-list-btn').click()
+  await page.locator('#list-name').fill('空列表')
+  await page.locator('#list-form button[type="submit"]').click()
+
+  await page.locator('.list-item', { hasText: '工作' }).first().locator('.list-select').click()
+  await addTask(page, '任务甲')
+  await openTaskEditor(page, '任务甲')
+  await page.locator('#task-progress-number').fill('60')
+  await page.locator('#task-save-btn').click()
+  await addTask(page, '任务乙')
+  await page.locator('.task-card', { hasText: '任务乙' }).locator('.task-check').check()
+  await addTask(page, '挂起任务')
+  await page.locator('.task-card', { hasText: '挂起任务' }).getByRole('button', { name: '挂起', exact: true }).click()
+  await addTask(page, '归档任务')
+  await page.locator('.task-card', { hasText: '归档任务' }).getByRole('button', { name: '归档', exact: true }).click()
+
+  await page.locator('.list-item', { hasText: '生活' }).first().locator('.list-select').click()
+  await addTask(page, '买菜')
+  await openTaskEditor(page, '买菜')
+  await page.locator('#task-progress-number').fill('20')
+  await page.locator('#task-save-btn').click()
+
+  await page.getByRole('tab', { name: '周报' }).click()
+  const report = page.locator('#report-text')
+  const expected = ['本周工作', '', '## 工作', '- 任务甲（60%）', '- 任务乙（100%）', '', '## 生活', '- 买菜（20%）'].join('\n')
+  await expect(report).toHaveValue(expected)
+
+  // Manual edits are saved as a draft and survive reopening the popup.
+  await report.fill(`${expected}\n\n手动补充：下周计划。`)
+  await expect(page.locator('#report-status')).toContainText('草稿已保存')
+  await page.close()
+
+  const reopened = await harness.openPopup()
+  await reopened.getByRole('tab', { name: '周报' }).click()
+  await expect(reopened.locator('#report-text')).toHaveValue(`${expected}\n\n手动补充：下周计划。`)
+  const stored = await harness.getStoredState()
+  expect(stored.settings.reportDraft).toContain('手动补充：下周计划。')
+  expect(typeof stored.settings.reportUpdatedAt).toBe('string')
+
+  // Regenerate requires confirmation when manual edits would be overwritten.
+  await reopened.locator('#report-regenerate-btn').click()
+  await expect(reopened.locator('#confirm-dialog')).toBeVisible()
+  await reopened.locator('#confirm-ok').click()
+  await expect(reopened.locator('#report-text')).toHaveValue(expected)
+  await expect(reopened.locator('#report-status')).toContainText('草稿已保存')
+
+  // Copy success path with a stubbed clipboard (the page stays focused in headless Chromium).
+  await reopened.evaluate(() => {
+    window.__copied = null
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text) => { window.__copied = text } },
+    })
+  })
+  await reopened.locator('#report-copy-btn').click()
+  await expect(reopened.locator('#toast')).toContainText('已复制到剪贴板')
+  expect(await reopened.evaluate(() => window.__copied)).toBe(expected)
+
+  // Fallback path: clipboard API rejects and execCommand fails -> full text gets selected with guidance.
+  await reopened.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => { throw new Error('denied') } },
+    })
+    document.execCommand = () => false
+  })
+  await reopened.locator('#report-copy-btn').click()
+  await expect(reopened.locator('#toast')).toContainText('已选中全部文本')
+  const selection = await reopened.locator('#report-text').evaluate((node) => ({
+    start: node.selectionStart,
+    end: node.selectionEnd,
+    length: node.value.length,
+  }))
+  expect(selection.start).toBe(0)
+  expect(selection.end).toBe(selection.length)
+  expect(harness.errors).toEqual([])
+})
