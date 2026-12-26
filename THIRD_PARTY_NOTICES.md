@@ -7,6 +7,7 @@
 ### DataRoost Sync SDK 0.2.0
 
 - 文件：`vendor/dataroost-sync.esm.js`
+- 项目地址：<https://github.com/Hopetree/dataroost>
 - 许可证：MIT
 - 版权：Copyright (c) 2026 DataRoost contributors
 - 来源：DataRoost 前端构建产物 `server/dataroost/web/sdk/dataroost-sync.esm.js`（未修改）

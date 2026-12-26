@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [1.0.14] - 2026-12-27
+
+### Docs
+
+- 在 `README.md`、`docs/dataroost.md`、`THIRD_PARTY_NOTICES.md` 补充 DataRoost 项目地址：<https://github.com/Hopetree/dataroost>。
+- `docs/dataroost.md` 第 1 节改为表格化速查：核心流程表、同步方式（触发方式）表（首次接入、保存配置、安装/启动、周期定时、数据变更防抖、手动、离线/Token 恢复、JSON 导入后同步，以及“刷新状态”非同步说明）、首次接入默认规则表与运行期数据更新场景表；补充“以服务器为准”的本地影响范围说明。
+
 ## [1.0.13] - 2026-12-26
 
 ### Changed

@@ -1,6 +1,6 @@
 # ext-work-todo
 
-`ext-work-todo` 是一个本地优先的 Manifest V3 浏览器扩展：在一个紧凑的 Popup 中管理多个任务列表、任务进度、归档与周报，并可选接入 DataRoost 完成多端双向同步。
+`ext-work-todo` 是一个本地优先的 Manifest V3 浏览器扩展：在一个紧凑的 Popup 中管理多个任务列表、任务进度、归档与周报，并可选接入 [DataRoost](https://github.com/Hopetree/dataroost) 完成多端双向同步。
 
 - **本地优先**：不配置 DataRoost 也能完整使用全部 TODO 功能。
 - **运行时零依赖**：原生 HTML / CSS / ES Modules，不需要打包或编译即可加载。
@@ -101,7 +101,7 @@ npm run package:current                  # 不递增版本，按当前 manifest 
 
 ## DataRoost 配置摘要
 
-同步机制与各场景速查见 [docs/dataroost.md 第 1 节](docs/dataroost.md#1-同步机制与场景速查)，完整步骤、集合模式、冲突语义与验证清单见 [docs/dataroost.md](docs/dataroost.md)。
+DataRoost 项目地址：<https://github.com/Hopetree/dataroost>。同步机制、同步方式与各场景速查表见 [docs/dataroost.md 第 1 节](docs/dataroost.md#1-同步机制与场景速查)，完整步骤、集合模式、冲突语义与验证清单见 [docs/dataroost.md](docs/dataroost.md)。
 
 ![ext-work-todo Options](docs/screenshots/options.png)
 

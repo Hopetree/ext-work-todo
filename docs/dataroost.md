@@ -1,12 +1,35 @@
 # DataRoost 同步
 
-本文说明 `ext-work-todo` 如何接入 DataRoost 0.2.0（同步协议 v1），以及如何复现同步验收。实现依据：DataRoost `docs/integration-extension.md`、`docs/protocol.md` 与官方 `single-extension` 参考实现的接入模式；SDK 构建产物随扩展本地打包在 `vendor/dataroost-sync.esm.js`。
+本文说明 `ext-work-todo` 如何接入 [DataRoost](https://github.com/Hopetree/dataroost) 0.2.0（同步协议 v1），以及如何复现同步验收。DataRoost 项目地址：<https://github.com/Hopetree/dataroost>。实现依据：DataRoost `docs/integration-extension.md`、`docs/protocol.md` 与官方 `single-extension` 参考实现的接入模式；SDK 构建产物随扩展本地打包在 `vendor/dataroost-sync.esm.js`。
 
 ## 1. 同步机制与场景速查
 
-**总体机制**：本地 `ext-work-todo:state` 始终是离线可用的权威副本；Background Service Worker 是唯一写入者和同步入口。业务修改先原子写入本地状态与待投影日志 `pendingOps`，再投影为 SDK 本地记录/outbox（`put/delete/setItem/removeItem`），随后由 SDK 按“拉取 → 推送 → 再拉取”与 DataRoost 同步；同步结束后后台用 SDK 的存活文档与 KV 条目重建本地业务数据和冲突列表，并广播给 Popup / Options。Token、DataRoost 配置、SDK 状态与 outbox 都持久化在 `chrome.storage.local`，不依赖常驻内存。
+### 1.1 核心流程
 
-**首次接入：不手动选策略时的默认行为**
+| 步骤 | 发生位置 | 做什么 |
+| --- | --- | --- |
+| 1. 本地先写 | Background Service Worker | 任意业务命令原子写入 `ext-work-todo:state` 与待投影日志 `pendingOps`，页面立即更新；离线也不受影响 |
+| 2. 投影进 SDK | Background | 串行队列把 `pendingOps` 转成 SDK 本地记录/outbox（`put/delete`、`setItem/removeItem`），成功后从 `pendingOps` 移除 |
+| 3. 执行一轮同步 | DataRoost SDK | 对数据集合与设置集合依次执行：确认集合存在 → 第一次拉取变更 → 推送 outbox（为空则不发推送请求）→ 第二次拉取变更 |
+| 4. 回写本地 | Background | 同步成功后用 SDK 的存活文档与 KV 条目重建本地业务数据、冲突副本与问题列表，并广播快照刷新 Popup / Options |
+
+Token、DataRoost 配置、SDK 状态与 outbox 都持久化在 `chrome.storage.local`，不依赖常驻内存；同步队列与本地命令队列串行执行，避免相互覆盖。
+
+### 1.2 同步方式（触发方式）
+
+| 同步方式 | 触发时机 | 触发标识 / 计数 | 行为与数据更新 | 说明 |
+| --- | --- | --- | --- | --- |
+| 首次接入 / 初始化同步 | 保存配置后，SDK 集合尚未初始化 | `config` | 先投影本地 `pendingOps`，再执行 `initialize()` 确保集合；仅一侧有数据时自动拉取或上传；两侧都有数据时停在 `needs_strategy` | 选择 `merge` 或 `server-wins` 后立即完成初始化并执行普通同步 |
+| 保存配置后同步 | 保存 DataRoost 配置（地址、Token、集合、间隔） | `config` | 重建 SDK 客户端与 alarm；同目标仅修改 Token/间隔时保留本地队列；地址或集合名变化时切换新的 SDK 命名空间，并把当前本地业务数据作为新连接的首批数据重新接入 | 校验失败或主机权限被拒绝时不保存、不触发 |
+| 安装 / 浏览器启动同步 | 扩展安装完成或浏览器启动 | `install` / `startup` | 确保周期 alarm；已配置且不处于终止状态时执行一轮普通同步，拉取远端更新并补齐本地 outbox | `auth_error / blocked / permission_missing / needs_strategy` 状态下跳过 |
+| 周期定时同步 | `chrome.alarms` 到达所选间隔（`1 / 5 / 15 / 30 / 60` 分钟） | `timer`；`timerSyncCount + 1` | 先更新本地 `timerSyncCount` / `lastTimerSyncAt`，再把 `syncCount` 与 `lastTimerTick` 写入 settings KV 后参与本轮同步；因此**即使业务数据没有变化，也会真实推送这两个心跳键** | 不依赖常驻内存，Service Worker 被回收后由 alarm 唤醒 |
+| 数据变更防抖同步 | 任意本地业务命令完成（新增/编辑任务、设置、归档、导入等） | `change` | 900ms 防抖后执行一轮普通同步：把 `pendingOps`/SDK outbox 推送到服务端并拉取远端更新；连续多次修改合并触发 | 未配置 DataRoost 时不排队；SW 在防抖期间被回收时数据仍持久化，由后续 alarm/启动/手动同步补齐 |
+| 手动同步 | 点击 Options 页“立即同步” | `manual` | 立即执行一轮普通同步，不增加定时计数、不写心跳；若 outbox 为空且远端无变化，只做集合同步探测，不发送业务推送 | 未配置或正在同步时按钮不可用 |
+| 离线 / Token 恢复后的同步 | 网络恢复后的下一次 alarm、启动或手动同步；或保存新的有效 Token 后 | 沿用当前触发（`timer` / `startup` / `manual` / `config` 等） | 保留的 `pendingOps` 与 SDK outbox 继续补齐；`offline` 解除后从上次游标继续拉取；`auth_error` 保存新 Token 后重新创建客户端并重试 | 没有独立的“网络恢复”事件，依赖周期 alarm、启动、手动或保存配置触发 |
+| 导入 JSON 备份后的同步 | 已配置 DataRoost 时确认导入备份 | 命令完成后触发 `change` 防抖 | 本地业务数据整体替换，差异转为 `pendingOps`：新增/修改→`put`，缺失的旧记录→`delete`，设置→`set/remove`，随后按普通同步推送 | 未配置 DataRoost 时只替换本地数据，不产生网络请求；Token、配置与冲突副本不变 |
+| 刷新状态（非同步） | 点击 Options 页“刷新状态” | 无 | 只重新读取后台快照与 alarm 调度状态并刷新界面 | 不发起同步请求，不修改 `lastSyncAt` 或最近一轮统计 |
+
+### 1.3 首次接入：不手动选策略时的默认行为
 
 | 本地业务数据 | 服务端数据 | 默认行为 |
 | --- | --- | --- |
@@ -19,7 +42,7 @@
 - `server-wins`：需二次确认；丢弃本地同步集合数据与未推送修改，按服务器快照重建本地。服务器数据本身不受影响。
 - “有数据”按集合判断：集合中存在至少一条**存活记录**（`doc` 文档，或 `kv` 键，包含 settings 中的诊断心跳键）；集合已创建但为空不算有数据。
 
-**运行期场景**
+### 1.4 运行期数据更新场景
 
 | 场景 | 数据更新机制 |
 | --- | --- |
@@ -31,7 +54,7 @@
 | 本地归档 / 永久删除 / 删除列表 | 归档是任务文档的字段更新；删除列表为软删除（保留 `deletedAt` 元数据，任务自动归档）；永久删除任务或移除设置键会删除对应 SDK 记录/键并同步为服务端删除/墓碑 |
 | 服务端墓碑清理或游标失效 | SDK 收到 `resync_required` 后自动全量重同步，并保留/合并本地待推送意图；结果摘要 `resynced=true`，`doc` 冲突仍可能生成冲突副本 |
 | 周期定时触发 | 更新本地 `timerSyncCount` / `lastTimerSyncAt`，并将 `syncCount` 与 `lastTimerTick` 写入 settings KV 后随本轮同步推送；这两个诊断键不进入业务设置重建或 JSON 备份 |
-| 已配置 DataRoost 时导入 JSON 备份 | 本地业务数据整体替换；差异转为 `pendingOps`（新增/修改→`put`，缺失的旧记录→`delete`，设置→`set/remove`）后按正常同步推送；Token、DataRoost 配置与冲突副本不变 |
+| 以服务器为准（`server-wins`） | 本地同步集合的记录、游标与未推送修改被服务器快照替换；随后重建本地业务状态。仅影响本扩展同步数据，不修改 DataRoost 中已有数据 |
 | Token 失效/被吊销、无集合权限、缺少主机权限 | 分别进入 `auth_error` / `blocked` / `permission_missing`，停止自动重试但保留本地数据与队列；按设置页提示更新 Token、集合或权限后继续 |
 
 ## 2. 集合与数据模型

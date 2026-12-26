@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ext-work-todo",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "description": "本地优先的 TODO 列表扩展，支持任务进度、归档、周报，以及可选的 DataRoost 双向同步。",
   "minimum_chrome_version": "120",
   "icons": {
