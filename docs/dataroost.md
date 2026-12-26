@@ -2,7 +2,39 @@
 
 本文说明 `ext-work-todo` 如何接入 DataRoost 0.2.0（同步协议 v1），以及如何复现同步验收。实现依据：DataRoost `docs/integration-extension.md`、`docs/protocol.md` 与官方 `single-extension` 参考实现的接入模式；SDK 构建产物随扩展本地打包在 `vendor/dataroost-sync.esm.js`。
 
-## 1. 集合与数据模型
+## 1. 同步机制与场景速查
+
+**总体机制**：本地 `ext-work-todo:state` 始终是离线可用的权威副本；Background Service Worker 是唯一写入者和同步入口。业务修改先原子写入本地状态与待投影日志 `pendingOps`，再投影为 SDK 本地记录/outbox（`put/delete/setItem/removeItem`），随后由 SDK 按“拉取 → 推送 → 再拉取”与 DataRoost 同步；同步结束后后台用 SDK 的存活文档与 KV 条目重建本地业务数据和冲突列表，并广播给 Popup / Options。Token、DataRoost 配置、SDK 状态与 outbox 都持久化在 `chrome.storage.local`，不依赖常驻内存。
+
+**首次接入：不手动选策略时的默认行为**
+
+| 本地业务数据 | 服务端数据 | 默认行为 |
+| --- | --- | --- |
+| 空 | 空 | 只确保两个集合存在并初始化游标，不产生业务记录 |
+| 空 | 有 | 自动按 `merge` 处理（实际效果为**拉取**）：服务端全量快照进入本地 SDK 副本，再重建本地业务数据；不上传空数据、不弹出策略选择 |
+| 有 | 空 | 自动按 `merge` 处理（实际效果为**推送**）：本地数据以 `base_rev=0` 上传到服务端 |
+| 有 | 有 | **不自动合并、不自动覆盖**：SDK 抛出 `strategy_required`，状态变为 `needs_strategy`；等待选择期间本地仍可用、修改进入 `pendingOps`、自动同步暂停，必须在 Options 显式选择以下之一 |
+
+- `merge`（推荐）：保留两侧数据。`doc` 中同一记录双方都有修改且无法直接应用时，服务器版本成为原记录，本地意图生成 `~conflict~` 冲突副本并上传；`kv` 中同一键按最后写入者生效。
+- `server-wins`：需二次确认；丢弃本地同步集合数据与未推送修改，按服务器快照重建本地。服务器数据本身不受影响。
+- “有数据”按集合判断：集合中存在至少一条**存活记录**（`doc` 文档，或 `kv` 键，包含 settings 中的诊断心跳键）；集合已创建但为空不算有数据。
+
+**运行期场景**
+
+| 场景 | 数据更新机制 |
+| --- | --- |
+| 本地新建/编辑任务、改进度/完成、挂起、归档、列表与任务排序、修改设置 | 先原子写入本地状态 + `pendingOps`，页面立即更新；投影进 SDK 本地集合/outbox；900ms 防抖后推送。网络慢或失败不影响本地操作 |
+| 远端新增/修改/删除 | 拉取写入 SDK 本地副本；同步结束后重建本地业务数据并广播刷新页面。本地仍有待推送修改的记录不会被远端拉取直接覆盖 |
+| 两端修改同一条 `doc` 记录 | 推送冲突时原记录采用服务器版本；本地载荷另存为 `~conflict~` 副本并上传；在 Options“冲突副本与同步问题”中可导入为新任务/列表或删除副本 |
+| 两端修改同一个 `kv` 键 | 最后到达服务端的写入生效（LWW），不生成冲突副本；本地设置最终以 SDK 结果重建 |
+| 离线、服务不可用、浏览器或 Service Worker 重启 | 本地读写正常，修改留在 `pendingOps` / SDK outbox，状态 `offline`；恢复后由周期 alarm、手动同步或启动同步补齐，不丢修改 |
+| 本地归档 / 永久删除 / 删除列表 | 归档是任务文档的字段更新；删除列表为软删除（保留 `deletedAt` 元数据，任务自动归档）；永久删除任务或移除设置键会删除对应 SDK 记录/键并同步为服务端删除/墓碑 |
+| 服务端墓碑清理或游标失效 | SDK 收到 `resync_required` 后自动全量重同步，并保留/合并本地待推送意图；结果摘要 `resynced=true`，`doc` 冲突仍可能生成冲突副本 |
+| 周期定时触发 | 更新本地 `timerSyncCount` / `lastTimerSyncAt`，并将 `syncCount` 与 `lastTimerTick` 写入 settings KV 后随本轮同步推送；这两个诊断键不进入业务设置重建或 JSON 备份 |
+| 已配置 DataRoost 时导入 JSON 备份 | 本地业务数据整体替换；差异转为 `pendingOps`（新增/修改→`put`，缺失的旧记录→`delete`，设置→`set/remove`）后按正常同步推送；Token、DataRoost 配置与冲突副本不变 |
+| Token 失效/被吊销、无集合权限、缺少主机权限 | 分别进入 `auth_error` / `blocked` / `permission_missing`，停止自动重试但保留本地数据与队列；按设置页提示更新 Token、集合或权限后继续 |
+
+## 2. 集合与数据模型
 
 | 集合（默认名，可在设置页修改） | 模式 | 内容 |
 | --- | --- | --- |
@@ -15,7 +47,7 @@
 - Options 页的“数据备份（JSON）”只导出业务数据（`lists`、`tasks`、`settings`），不包含 DataRoost 配置、Token、冲突副本或问题记录；导入替换本地业务数据时，如已配置 DataRoost，会产生相应的本地变更并进入 SDK outbox 同步。
 - 冲突副本由 SDK 以 `<原记录 ID>~conflict~<时间戳>-<随机后缀>` 写入同一 `doc` 集合，不会自动成为正式任务或列表。
 
-## 2. 服务端准备
+## 3. 服务端准备
 
 1. 启动 DataRoost（默认 `http://127.0.0.1:8654`），确认 `GET /api/v1/health` 返回 `{"status":"ok",...}`。
 2. 登录管理台，在“集合管理”创建：
@@ -26,7 +58,7 @@
 
 Token 只保存在 `chrome.storage.local` 的 `ext-work-todo:dataroost:config` 键。设置页不会回显已保存的 Token；留空保存表示继续沿用旧 Token。
 
-## 3. 后台所有权与本地优先
+## 4. 后台所有权与本地优先
 
 ```text
 Popup / Options（不导入 SDK）
@@ -74,7 +106,7 @@ unconfigured → idle → syncing → synced
 
 `auth_error / permission_missing / blocked / needs_strategy` 状态下周期同步不会反复无效重试；手动同步或重新保存配置可以重新尝试。
 
-## 4. 首次接入
+## 5. 首次接入
 
 全新本地状态没有任何列表/任务/设置键，首次配置时如果服务器已有数据，会直接拉取，不会要求选择策略。
 
@@ -87,7 +119,7 @@ unconfigured → idle → syncing → synced
 
 选择策略前会先把 `pendingOps` 投影到尚未初始化的 SDK 本地集合，因此等待期间的本地修改也会参与 `merge`（或在 `server-wins` 时按提示丢弃）。
 
-## 5. 冲突与错误处理
+## 6. 冲突与错误处理
 
 | 情况 | SDK 行为 / 扩展处理 |
 | --- | --- |
@@ -105,7 +137,7 @@ unconfigured → idle → syncing → synced
 
 错误消息在写入状态或展示前会移除 Token 模式与已配置 Token 的原值。
 
-## 6. 验证清单与对应测试
+## 7. 验证清单与对应测试
 
 | 接入指南第 6 节条目 | 自动化/手工验证 |
 | --- | --- |
@@ -120,7 +152,7 @@ unconfigured → idle → syncing → synced
 
 说明：`chrome.storage.local` 中专用配置键保存 Token 是后台被唤醒后认证所必需的（接入指南第 4.1 节），“无明文 Token 泄漏”在本项目中指不泄漏到其他存储键、同步状态、页面 DOM、日志、导出文件或仓库。
 
-## 7. 手工配置步骤（PopUp + Options）
+## 8. 手工配置步骤（Popup + Options）
 
 1. `chrome://extensions` 开启开发者模式 → 加载已解压的扩展程序 → 选择仓库目录。
 2. 扩展会自动打开设置页。填写 Token，保持默认地址与集合名，点击“保存并连接”。
@@ -130,7 +162,7 @@ unconfigured → idle → syncing → synced
 6. 在 Popup 中新增/编辑任务，等待自动同步或到设置页点击“立即同步”；另一端（另一个浏览器 profile 或管理台）应看到变化。
 7. 要清除测试数据，可在管理台删除两个测试集合中的记录；扩展端重新配置前请确认保留策略。
 
-## 8. 已知验证边界
+## 9. 已知验证边界
 
 - 没有可用的真实 DataRoost 服务或 Token 时，`npm run test:sync` 无法运行；CI 只运行不依赖服务的校验、单元测试、E2E 与打包。
 - `payload_too_large` 需要超过 512 KiB 的合法 JSON 记录才能由服务端触发；UI 的文本上限低于该阈值，因此该分支通过代码路径与错误映射实现，未作为自动化用例实测。

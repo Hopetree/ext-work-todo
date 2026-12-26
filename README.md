@@ -100,7 +100,7 @@ npm run package:current                  # 不递增版本，按当前 manifest 
 
 ## DataRoost 配置摘要
 
-完整步骤、集合模式、冲突语义与验证清单见 [docs/dataroost.md](docs/dataroost.md)。
+同步机制与各场景速查见 [docs/dataroost.md 第 1 节](docs/dataroost.md#1-同步机制与场景速查)，完整步骤、集合模式、冲突语义与验证清单见 [docs/dataroost.md](docs/dataroost.md)。
 
 ![ext-work-todo Options](docs/screenshots/options.png)
 
