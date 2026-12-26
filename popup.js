@@ -331,7 +331,29 @@ function listTaskCount(listId) {
   return activeState().tasks.filter((task) => task.listId === listId && !task.archived).length
 }
 
+function captureListFocusId() {
+  const active = document.activeElement
+  if (!active || !elements.listTree.contains(active) || !active.classList.contains('drag-handle')) {
+    return null
+  }
+  return active.closest('.list-item')?.dataset.listId || null
+}
+
+function captureTaskFocus() {
+  const active = document.activeElement
+  if (!active || !elements.taskList.contains(active)) return { dragId: null, progressId: null }
+  if (active.classList.contains('task-progress-slider')) {
+    return { dragId: null, progressId: active.dataset.progressFor || null }
+  }
+  if (active.classList.contains('drag-handle')) {
+    return { dragId: active.closest('.task-card')?.dataset.taskId || null, progressId: null }
+  }
+  return { dragId: null, progressId: null }
+}
+
 function renderSidebar() {
+  // Remember keyboard focus across re-renders (drag handle for list ordering).
+  const autoFocusListId = captureListFocusId()
   ensureSelectedList()
   clear(elements.listTree)
   const lists = activeLists(activeState())
@@ -406,21 +428,12 @@ function renderSidebar() {
     )
     elements.listTree.appendChild(item)
   }
-  if (pendingFocusListHandle) {
-    const focusId = pendingFocusListHandle
-    const target = elements.listTree.querySelector(
-      `.list-item[data-list-id="${CSS.escape(focusId)}"] .drag-handle`,
-    )
-    if (target) {
-      target.focus()
-      // The background broadcasts a snapshot before replying; keep the token
-      // through that second render and only clear it on the next frame.
-      requestAnimationFrame(() => {
-        if (pendingFocusListHandle === focusId) pendingFocusListHandle = null
-      })
-    } else {
-      pendingFocusListHandle = null
-    }
+  const focusId = pendingFocusListHandle || autoFocusListId
+  pendingFocusListHandle = null
+  if (focusId) {
+    elements.listTree
+      .querySelector(`.list-item[data-list-id="${CSS.escape(focusId)}"] .drag-handle`)
+      ?.focus()
   }
 }
 
@@ -794,6 +807,9 @@ function taskCard(task, visibleTasks) {
 }
 
 function renderTasks() {
+  // A re-render (response + broadcast snapshot) must not drop keyboard focus
+  // from an inline progress slider or a drag handle.
+  const autoFocus = captureTaskFocus()
   const app = activeState()
   const list = ensureSelectedList()
   const lists = activeLists(app)
@@ -804,6 +820,8 @@ function renderTasks() {
   clear(elements.taskEmpty)
 
   if (!list) {
+    pendingFocusTaskHandle = null
+    pendingFocusProgressTaskId = null
     elements.taskSummary.textContent = lists.length === 0 ? '还没有任务列表' : ''
     elements.tabTaskCount.textContent = '0'
     elements.taskEmpty.hidden = false
@@ -822,6 +840,8 @@ function renderTasks() {
   elements.taskSummary.textContent = `${list.name} · 显示 ${visibleTasks.length} 项 / 共 ${listTasks.length} 项（未归档 ${nonArchivedCount} 项）`
 
   if (visibleTasks.length === 0) {
+    pendingFocusTaskHandle = null
+    pendingFocusProgressTaskId = null
     elements.taskEmpty.hidden = false
     if (!isDefaultFilters(filters)) {
       elements.taskEmpty.appendChild(
@@ -838,33 +858,19 @@ function renderTasks() {
   elements.taskEmpty.hidden = true
   for (const task of visibleTasks) elements.taskList.appendChild(taskCard(task, visibleTasks))
 
-  if (pendingFocusTaskHandle) {
-    const focusId = pendingFocusTaskHandle
-    const target = elements.taskList.querySelector(
-      `.task-card[data-task-id="${CSS.escape(focusId)}"] .drag-handle`,
-    )
-    if (target) {
-      target.focus()
-      requestAnimationFrame(() => {
-        if (pendingFocusTaskHandle === focusId) pendingFocusTaskHandle = null
-      })
-    } else {
-      pendingFocusTaskHandle = null
-    }
+  const dragFocusId = pendingFocusTaskHandle || autoFocus.dragId
+  pendingFocusTaskHandle = null
+  if (dragFocusId) {
+    elements.taskList
+      .querySelector(`.task-card[data-task-id="${CSS.escape(dragFocusId)}"] .drag-handle`)
+      ?.focus()
   }
-  if (pendingFocusProgressTaskId) {
-    const focusId = pendingFocusProgressTaskId
-    const target = elements.taskList.querySelector(
-      `.task-progress-slider[data-progress-for="${CSS.escape(focusId)}"]`,
-    )
-    if (target) {
-      target.focus()
-      requestAnimationFrame(() => {
-        if (pendingFocusProgressTaskId === focusId) pendingFocusProgressTaskId = null
-      })
-    } else {
-      pendingFocusProgressTaskId = null
-    }
+  const progressFocusId = pendingFocusProgressTaskId || autoFocus.progressId
+  pendingFocusProgressTaskId = null
+  if (progressFocusId) {
+    elements.taskList
+      .querySelector(`.task-progress-slider[data-progress-for="${CSS.escape(progressFocusId)}"]`)
+      ?.focus()
   }
 }
 

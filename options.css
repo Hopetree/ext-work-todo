@@ -334,18 +334,22 @@ code {
 
 /* ------------------------------ Forms -------------------------------- */
 
-.pref-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 18px;
-  flex-wrap: wrap;
+.pref-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px 24px;
+  align-items: start;
+}
+
+.pref-item {
+  min-width: 0;
 }
 
 .project-name-form {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px dashed #e2e7ef;
-  max-width: 640px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  max-width: none;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1024,6 +1028,7 @@ dialog.dialog::backdrop {
 }
 
 @media (max-width: 760px) {
+  .pref-grid,
   .form-grid,
   .strategy-options {
     grid-template-columns: 1fr;

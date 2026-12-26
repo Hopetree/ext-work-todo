@@ -35,37 +35,39 @@
           </div>
         </div>
         <div class="card-body">
-          <div class="pref-row">
-            <label class="field field-narrow">
-              <span>新任务默认优先级</span>
-              <select id="default-priority">
-                <option value="high">高</option>
-                <option value="medium">中</option>
-                <option value="low">低</option>
-              </select>
-            </label>
-            <p class="hint">该设置属于键值配置，会随 DataRoost 的 settings 集合同步（按最后写入生效）。</p>
-          </div>
+          <div class="pref-grid">
+            <div class="pref-item">
+              <label class="field">
+                <span>新任务默认优先级</span>
+                <select id="default-priority">
+                  <option value="high">高</option>
+                  <option value="medium">中</option>
+                  <option value="low">低</option>
+                </select>
+                <small>该设置属于键值配置，会随 DataRoost 的 settings 集合同步（按最后写入生效）。</small>
+              </label>
+            </div>
 
-          <form id="project-name-form" class="project-name-form" novalidate>
-            <label class="field project-name-field">
-              <span>Popup 显示名称</span>
-              <div class="inline-control">
-                <input
-                  id="project-name"
-                  type="text"
-                  maxlength="40"
-                  placeholder="工作待办"
-                  autocomplete="off"
-                  aria-describedby="project-name-help"
-                  required
-                />
-                <button id="save-project-name-btn" class="btn btn-outline" type="submit">保存名称</button>
-              </div>
-              <small id="project-name-help">默认“工作待办”，最多 40 个字符；仅影响 Popup 顶部显示，不改变扩展名称、发布包名或同步集合名；会随 DataRoost 的 settings 集合同步。</small>
-            </label>
-            <p id="project-name-error" class="form-error" role="alert" hidden></p>
-          </form>
+            <form id="project-name-form" class="project-name-form pref-item" novalidate>
+              <label class="field project-name-field">
+                <span>Popup 显示名称</span>
+                <div class="inline-control">
+                  <input
+                    id="project-name"
+                    type="text"
+                    maxlength="40"
+                    placeholder="工作待办"
+                    autocomplete="off"
+                    aria-describedby="project-name-help"
+                    required
+                  />
+                  <button id="save-project-name-btn" class="btn btn-outline" type="submit">保存名称</button>
+                </div>
+                <small id="project-name-help">默认“工作待办”，最多 40 个字符；仅影响 Popup 顶部显示，不改变扩展名称、发布包名或同步集合名；会随 DataRoost 的 settings 集合同步。</small>
+              </label>
+              <p id="project-name-error" class="form-error" role="alert" hidden></p>
+            </form>
+          </div>
         </div>
       </section>
 

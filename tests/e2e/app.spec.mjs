@@ -434,6 +434,18 @@ test('popup display name defaults to 工作待办 and can be configured from opt
   const options = await harness.openOptions()
   await expect(options.locator('#project-name')).toHaveValue('工作待办')
 
+  // Both preference controls share one row and two equal columns.
+  const prefLayout = await options.evaluate(() => {
+    const priority = document.querySelector('.pref-grid .pref-item').getBoundingClientRect()
+    const name = document.querySelector('#project-name-form').getBoundingClientRect()
+    return {
+      sameRow: Math.abs(priority.top - name.top) <= 1,
+      nameOnRight: name.left >= priority.right + 10,
+      equalWidths: Math.abs(priority.width - name.width) <= 1,
+    }
+  })
+  expect(prefLayout).toEqual({ sameRow: true, nameOnRight: true, equalWidths: true })
+
   // Empty names are rejected inline and keep focus on the field.
   await options.locator('#project-name').fill('   ')
   await options.locator('#save-project-name-btn').click()
