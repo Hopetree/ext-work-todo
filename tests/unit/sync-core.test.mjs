@@ -146,6 +146,8 @@ test('replica reconciliation rebuilds entities, conflict inbox, settings and iss
       defaultPriority: 'low',
       reportDraft: '周报草稿',
       reportUpdatedAt: '2026-12-26T04:04:00.000Z',
+      syncCount: '3',
+      lastTimerTick: '2026-12-26 12:00:00',
       otherKey: 'left alone',
     },
     now: '2026-12-26T05:00:00.000Z',

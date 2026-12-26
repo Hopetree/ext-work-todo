@@ -284,7 +284,9 @@ async function pickCustomOption(page, selectId, value) {
 }
 
 async function saveConfigUi(app, page, { tokenValue, interval = 0.5, customBaseUrl = null } = {}) {
-  if (customBaseUrl) await page.locator('#base-url').fill(customBaseUrl)
+  const targetBaseUrl =
+    customBaseUrl || (baseUrl !== 'http://127.0.0.1:8654' ? baseUrl : null)
+  if (targetBaseUrl) await page.locator('#base-url').fill(targetBaseUrl)
   if (tokenValue !== undefined) await page.locator('#token').fill(tokenValue)
   await page.locator('#interval').fill(String(interval))
   const before = await getStatus(app)
@@ -422,6 +424,20 @@ async function scenarioCoreAndTimer() {
   pass(
     'periodic alarm synced without any click',
     `timerSyncCount=${timerStatus.timerSyncCount}, lastTimerSyncAt=${timerStatus.lastTimerSyncAt}, waited ≈${elapsedSeconds}s`,
+  )
+  const heartbeat = await waitFor(
+    a,
+    async () => {
+      const snapshot = await serverSnapshot()
+      return snapshot.kv.syncCount === String(timerStatus.timerSyncCount) && snapshot.kv.lastTimerTick
+        ? snapshot
+        : false
+    },
+    { timeout: 10_000, label: 'timer heartbeat keys in settings KV' },
+  )
+  pass(
+    'timer tick heartbeat written to settings KV and synced',
+    `syncCount=${heartbeat.kv.syncCount}, lastTimerTick=${heartbeat.kv.lastTimerTick}`,
   )
   return { a, popupA, optionsA, b, popupB, optionsB }
 }
@@ -764,6 +780,7 @@ async function scenarioStrategies() {
   assert.ok(dTitles.includes('B 服务器版本'))
   assert.equal(dState.settings.defaultPriority, 'low')
   assert.ok(dState.issues.some((issue) => issue.code === 'invalid_record' && issue.id === 'task-invalid-example'))
+  assert.equal(dState.issues.some((issue) => issue.code === 'unknown_setting'), false)
   await d.control.locator('#issues-list').waitFor()
   assert.match(await d.control.locator('#issues-list').textContent(), /invalid_record/)
   pass('merge kept local and server data (tasks + KV settings)', `local task + local priority + server data + ${dState.issues.length} reported issue`)

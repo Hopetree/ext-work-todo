@@ -77,12 +77,13 @@ export function append(node, ...children) {
   return node
 }
 
-export function formatDateTime(value) {
+export function formatDateTime(value, withSeconds = false) {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return String(value)
   const pad = (part) => String(part).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  const seconds = withSeconds ? `:${pad(date.getSeconds())}` : ''
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}${seconds}`
 }
 
 export function formatDate(value) {

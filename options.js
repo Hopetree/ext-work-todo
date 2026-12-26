@@ -34,15 +34,17 @@ const elements = {
   importJsonSummary: byId('import-json-summary'),
   importJsonConfirm: byId('import-json-confirm'),
   syncStateBadge: byId('sync-state-badge'),
+  statusTimerBig: byId('status-timer-big'),
   statusLastSync: byId('status-last-sync'),
   statusTrigger: byId('status-trigger'),
-  statusPending: byId('status-pending'),
-  statusConflicts: byId('status-conflicts'),
-  statusTimer: byId('status-timer'),
   statusLastTimer: byId('status-last-timer'),
-  statusSummary: byId('status-summary'),
+  statusAlarmState: byId('status-alarm-state'),
+  statusIntervalBig: byId('status-interval-big'),
+  statusQueueBrief: byId('status-queue-brief'),
+  syncConsole: byId('sync-console'),
   statusError: byId('status-error'),
   statusWarning: byId('status-warning'),
+  refreshStatusBtn: byId('refresh-status-btn'),
   form: byId('dataroost-form'),
   baseUrl: byId('base-url'),
   token: byId('token'),
@@ -196,9 +198,21 @@ function updateUrlWarning() {
   }
 }
 
-function summaryText(summary) {
-  if (!summary) return ''
-  return `最近一轮：拉取 ${summary.pulled || 0} 条，推送 ${summary.pushed || 0} 条，冲突 ${summary.conflicts || 0} 个${summary.resynced ? '；已执行全量重同步' : ''}。`
+function syncConsoleText(status, state) {
+  const summary = status.lastSummary
+  const trigger = status.lastTrigger
+    ? TRIGGER_LABELS[status.lastTrigger] || status.lastTrigger
+    : ''
+  return [
+    `状态：${STATE_LABELS[state] || state}${trigger ? ` · 触发方式：${trigger}` : ''}`,
+    `服务：${status.configured ? status.baseUrl : '未配置（可在下方“DataRoost 连接配置”中填写）'}`,
+    `集合：数据 ${status.dataCollection || '—'}（doc） · 设置 ${status.settingsCollection || '—'}（kv）`,
+    `定时：每 ${status.intervalMinutes ?? 1} 分钟 · alarm ${status.scheduled ? '已创建' : '未创建'}`,
+    `定时次数：${status.timerSyncCount || 0} · 上次定时触发：${formatDateTime(status.lastTimerSyncAt, true)}`,
+    `本地队列：待同步 ${status.pendingCount || 0} 条 · 失败 ${status.failedCount || 0} 条 · 冲突 ${status.conflictCount || 0} 个 · 问题 ${status.issueCount || 0} 个`,
+    `最近一轮：拉取 ${summary?.pulled || 0} · 推送 ${summary?.pushed || 0} · 冲突 ${summary?.conflicts || 0}${summary?.resynced ? ' · 已全量重同步' : ''}`,
+    `更新时间：${formatDateTime(status.updatedAt, true)}`,
+  ].join('\n')
 }
 
 function renderStatus() {
@@ -206,18 +220,17 @@ function renderStatus() {
   const state = status.configured ? status.state : 'unconfigured'
   elements.syncStateBadge.dataset.state = state
   elements.syncStateBadge.textContent = STATE_LABELS[state] || state
-  elements.statusLastSync.textContent = formatDateTime(status.lastSyncAt)
-  elements.statusTrigger.textContent = status.lastTrigger
-    ? TRIGGER_LABELS[status.lastTrigger] || status.lastTrigger
-    : '—'
-  elements.statusPending.textContent = `${status.pendingCount || 0} 条`
-  elements.statusConflicts.textContent = `${status.conflictCount || 0} 个`
-  elements.statusTimer.textContent = `${status.timerSyncCount || 0} 次`
-  elements.statusLastTimer.textContent = formatDateTime(status.lastTimerSyncAt)
 
-  const summary = summaryText(status.lastSummary)
-  elements.statusSummary.hidden = !summary
-  elements.statusSummary.textContent = summary
+  elements.statusTimerBig.textContent = String(status.timerSyncCount || 0)
+  elements.statusLastSync.textContent = formatDateTime(status.lastSyncAt, true)
+  elements.statusTrigger.textContent = status.lastTrigger
+    ? `触发方式：${TRIGGER_LABELS[status.lastTrigger] || status.lastTrigger}`
+    : '尚未同步'
+  elements.statusLastTimer.textContent = formatDateTime(status.lastTimerSyncAt, true)
+  elements.statusAlarmState.textContent = status.scheduled ? 'alarm 已创建' : 'alarm 未创建'
+  elements.statusIntervalBig.textContent = `每 ${status.intervalMinutes ?? 1} 分钟`
+  elements.statusQueueBrief.textContent = `待同步 ${status.pendingCount || 0} · 冲突 ${status.conflictCount || 0}`
+  elements.syncConsole.textContent = syncConsoleText(status, state)
 
   elements.statusError.hidden = !status.lastError
   elements.statusError.textContent = status.lastError
@@ -252,6 +265,7 @@ function renderButtons() {
   const { config, status } = snapshot
   elements.saveConfigBtn.disabled = busy
   elements.syncNowBtn.disabled = busy || !config.configured || status.state === 'syncing'
+  elements.refreshStatusBtn.disabled = busy || backupBusy
   elements.chooseMergeBtn.disabled = busy
   elements.chooseServerWinsBtn.disabled = busy
   elements.retryFailedBtn.disabled = busy
@@ -560,6 +574,19 @@ async function saveConfig(event) {
   }
 }
 
+async function refreshStatus() {
+  setBusy(true)
+  try {
+    const response = await send({ type: MSG.getSnapshot })
+    applySnapshot(response.snapshot)
+    toast('同步状态已刷新', 'success')
+  } catch (error) {
+    toast(error.message, 'error', 3600)
+  } finally {
+    setBusy(false)
+  }
+}
+
 async function syncNow() {
   setBusy(true)
   try {
@@ -664,6 +691,7 @@ function bindEvents() {
   })
   elements.form.addEventListener('submit', saveConfig)
   elements.syncNowBtn.addEventListener('click', syncNow)
+  elements.refreshStatusBtn.addEventListener('click', refreshStatus)
 
   for (const input of [elements.baseUrl, elements.token, elements.dataCollection, elements.settingsCollection, elements.interval]) {
     input.addEventListener('input', markFormDirty)

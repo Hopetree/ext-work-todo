@@ -95,44 +95,55 @@
       <section class="card" aria-labelledby="sync-title">
         <div class="card-head">
           <div>
-            <h2 id="sync-title">DataRoost 数据同步</h2>
-            <p>可选连接 DataRoost。未配置、服务离线或权限缺失时，所有 TODO 功能仍可本地使用。</p>
+            <h2 id="sync-title">同步状态与操作</h2>
+            <p>查看定时同步次数、最近同步、本地队列与最近一轮统计，并可手动同步或刷新状态。</p>
           </div>
           <span id="sync-state-badge" class="state-badge" data-state="unconfigured">未配置同步</span>
         </div>
 
         <div class="card-body">
-          <div class="status-grid" aria-live="polite">
-            <div class="status-item">
-              <span class="status-label">上次同步</span>
-              <strong id="status-last-sync">—</strong>
+          <div class="sync-metrics" aria-live="polite">
+            <div class="sync-metric">
+              <span class="sync-metric-label">定时同步次数</span>
+              <strong id="status-timer-big" class="sync-metric-value is-accent">0</strong>
             </div>
-            <div class="status-item">
-              <span class="status-label">触发方式</span>
-              <strong id="status-trigger">—</strong>
+            <div class="sync-metric">
+              <span class="sync-metric-label">上次同步</span>
+              <strong id="status-last-sync" class="sync-metric-value sync-metric-time">—</strong>
+              <span id="status-trigger" class="sync-metric-sub">尚未同步</span>
             </div>
-            <div class="status-item">
-              <span class="status-label">待同步</span>
-              <strong id="status-pending">0 条</strong>
+            <div class="sync-metric">
+              <span class="sync-metric-label">上次定时触发</span>
+              <strong id="status-last-timer" class="sync-metric-value sync-metric-time">—</strong>
+              <span id="status-alarm-state" class="sync-metric-sub">alarm 未创建</span>
             </div>
-            <div class="status-item">
-              <span class="status-label">冲突副本</span>
-              <strong id="status-conflicts">0 个</strong>
-            </div>
-            <div class="status-item">
-              <span class="status-label">定时同步</span>
-              <strong id="status-timer">0 次</strong>
-            </div>
-            <div class="status-item">
-              <span class="status-label">上次定时触发</span>
-              <strong id="status-last-timer">—</strong>
+            <div class="sync-metric">
+              <span class="sync-metric-label">定时同步间隔</span>
+              <strong id="status-interval-big" class="sync-metric-value sync-metric-interval">每 1 分钟</strong>
+              <span id="status-queue-brief" class="sync-metric-sub">待同步 0 · 冲突 0</span>
             </div>
           </div>
-          <p id="status-summary" class="status-summary" hidden></p>
+
+          <pre id="sync-console" class="sync-console" aria-label="同步诊断信息"></pre>
           <p id="status-error" class="alert alert-danger" role="alert" hidden></p>
           <p id="status-warning" class="alert alert-warn" role="status" hidden></p>
 
-          <form id="dataroost-form" class="config-form" novalidate>
+          <div class="sync-actions">
+            <button id="sync-now-btn" class="btn btn-primary" type="button">立即同步</button>
+            <button id="refresh-status-btn" class="btn btn-outline" type="button">刷新状态</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="connection-title">
+        <div class="card-head">
+          <div>
+            <h2 id="connection-title">DataRoost 连接配置</h2>
+            <p>可选连接 DataRoost 0.2.0。未配置、服务离线、Token 失效或权限缺失时，所有 TODO 功能仍可本地使用。</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <form id="dataroost-form" class="config-form config-form-standalone" novalidate>
             <div class="form-grid">
               <label class="field field-wide">
                 <span>服务地址</span>
@@ -176,7 +187,7 @@
                   />
                   <span class="input-unit">分钟</span>
                 </div>
-                <small id="interval-help">手动输入 0.5–60 分钟；Chrome 120+ 最小 30 秒（即 0.5 分钟）。</small>
+                <small id="interval-help">手动输入 0.5–60 分钟；Chrome 120+ 最小 30 秒（即 0.5 分钟）。每次定时触发会同时把 syncCount 与 lastTimerTick 写入设置集合并推送。</small>
               </label>
 
               <div class="field field-note">
@@ -190,7 +201,6 @@
 
             <div class="form-actions">
               <button id="save-config-btn" class="btn btn-primary" type="submit">保存并连接</button>
-              <button id="sync-now-btn" class="btn btn-outline" type="button">立即同步</button>
             </div>
             <p class="form-footnote">
               集合名须匹配 <code>^[a-z0-9][a-z0-9._-]{0,63}$</code>；数据集合必须为 <strong>doc</strong>、设置集合必须为 <strong>kv</strong>，创建后不可更改模式。Token 的集合白名单需要同时包含这两个集合。
