@@ -764,6 +764,30 @@ test('weekly report groups active tasks, excludes archived and suspended, suppor
 
   await page.getByRole('tab', { name: '周报' }).click()
   const report = page.locator('#report-text')
+  // The report view fills the available height: footer/buttons sit at the bottom and the editor owns vertical scrolling.
+  const reportLayout = await page.evaluate(() => {
+    const view = document.querySelector('#view-report')
+    const textarea = document.querySelector('#report-text')
+    const foot = document.querySelector('.report-foot')
+    const viewRect = view.getBoundingClientRect()
+    const footRect = foot.getBoundingClientRect()
+    const style = getComputedStyle(textarea)
+    return {
+      viewBottom: Math.round(viewRect.bottom),
+      footBottom: Math.round(footRect.bottom),
+      viewClientHeight: view.clientHeight,
+      viewScrollHeight: view.scrollHeight,
+      textareaHeight: Math.round(textarea.getBoundingClientRect().height),
+      overflowY: style.overflowY,
+      resize: style.resize,
+    }
+  })
+  expect(reportLayout.viewScrollHeight).toBeLessThanOrEqual(reportLayout.viewClientHeight + 1)
+  expect(reportLayout.viewBottom - reportLayout.footBottom).toBeLessThanOrEqual(2)
+  expect(reportLayout.textareaHeight).toBeGreaterThan(300)
+  expect(reportLayout.overflowY).toBe('auto')
+  expect(reportLayout.resize).toBe('none')
+
   const expected = [
     '本周工作：',
     '1、工作',
@@ -822,5 +846,25 @@ test('weekly report groups active tasks, excludes archived and suspended, suppor
   }))
   expect(selection.start).toBe(0)
   expect(selection.end).toBe(selection.length)
+
+  // Large report content scrolls inside the textarea without pushing the buttons out of view.
+  const longReport = Array.from({ length: 90 }, (_, index) => `第 ${index + 1} 行：较长的周报内容用于验证滚动条 (${index + 1}%)`).join('\n')
+  await reopened.locator('#report-text').fill(longReport)
+  await expect(reopened.locator('#report-status')).toContainText('草稿已保存')
+  const reportOverflow = await reopened.locator('#report-text').evaluate((node) => {
+    const view = document.querySelector('#view-report')
+    const foot = document.querySelector('.report-foot')
+    return {
+      scrollHeight: node.scrollHeight,
+      clientHeight: node.clientHeight,
+      viewScrollHeight: view.scrollHeight,
+      viewClientHeight: view.clientHeight,
+      footBottom: Math.round(foot.getBoundingClientRect().bottom),
+      viewBottom: Math.round(view.getBoundingClientRect().bottom),
+    }
+  })
+  expect(reportOverflow.scrollHeight).toBeGreaterThan(reportOverflow.clientHeight)
+  expect(reportOverflow.viewScrollHeight).toBeLessThanOrEqual(reportOverflow.viewClientHeight + 1)
+  expect(reportOverflow.viewBottom - reportOverflow.footBottom).toBeLessThanOrEqual(2)
   expect(harness.errors).toEqual([])
 })
