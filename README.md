@@ -158,7 +158,8 @@ npm run lint          # ESLint
 npm run test:unit     # node:test 纯函数测试
 npm run test:python   # 版本递增与打包参数测试（Python 标准库）
 npm run test:e2e      # Playwright 加载真实扩展的端到端测试
-npm run validate      # 权限/CSP/密钥/SDK 固定校验等静态检查
+npm run validate      # 权限/CSP/密钥/SDK、图标尺寸等静态检查
+npm run icons         # 按 16/32/48/128 分别从独立矢量几何栅格化 icons/*.png
 npm run package       # 自动 patch 版本 +1，生成新版本 ZIP 与无版本号解压目录 dist/ext-work-todo/
 npm run package:current  # 不递增版本，按当前 manifest 版本重建
 npm run verify        # lint + unit + python + validate
@@ -186,6 +187,7 @@ CI（`.github/workflows/ci.yml`）在 `push` / `pull_request` 上运行静态校
 - `popup.js` / `options.js`：只读快照、通过消息提交命令/配置；不导入 SDK。
 - 本地权威状态存放在 `ext-work-todo:state`。配置 DataRoost 后，业务变更先写入本地状态与待投影日志，再投影到 SDK 的本地集合/outbox，由 SDK 负责推送、重试、游标与重同步；同步完成后从 SDK 存活文档重建业务状态。这样即使 Service Worker 在离线时被回收、SDK 客户端暂时无法创建，本地功能仍可用且修改不会丢失。
 - 同步器命名空间由 `baseUrl + 数据集合名 + 设置集合名` 的指纹隔离；更换目标不会复用旧服务器的游标。
+- 图标由 `scripts/generate-icons.mjs` 为 16 / 32 / 48 / 128 像素分别用贴合像素网格的矢量几何独立栅格化（不是同一张位图缩放），`icons/icon.svg` 为 128px 主矢量参考；Popup 与 Options 页面按显示尺寸选用更高分辨率源图。
 
 更多细节见 [docs/dataroost.md](docs/dataroost.md)。
 

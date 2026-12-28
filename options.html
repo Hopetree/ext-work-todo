@@ -11,7 +11,7 @@
     <header class="page-header">
       <div class="header-inner">
         <div class="brand">
-          <img src="icons/icon48.png" alt="" width="40" height="40" />
+          <img src="icons/icon128.png" alt="" width="40" height="40" />
           <div>
             <p class="eyebrow">Work Todo</p>
             <div class="brand-title-row">
@@ -178,7 +178,7 @@
                   <option value="30">30 分钟</option>
                   <option value="60">60 分钟</option>
                 </select>
-                <small id="interval-help">可选 1 / 5 / 15 / 30 / 60 分钟，默认 1 分钟。每次定时触发会同时把 syncCount 与 lastTimerTick 写入设置集合并推送。</small>
+                <small id="interval-help">可选 1 / 5 / 15 / 30 / 60 分钟，默认 1 分钟。定时触发仅更新本地状态统计并拉取远端变化，不写入或推送诊断心跳数据。</small>
               </label>
 
               <div class="field field-note">

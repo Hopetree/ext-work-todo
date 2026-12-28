@@ -85,6 +85,10 @@ if (manifest) {
         bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
         `icon ${size} is a PNG`,
       )
+      check(
+        bytes.readUInt32BE(16) === Number(size) && bytes.readUInt32BE(20) === Number(size),
+        `icon ${size} has exact ${size}x${size} pixel dimensions`,
+      )
     }
   }
   check(exists(manifest.background?.service_worker), 'background.js exists')
