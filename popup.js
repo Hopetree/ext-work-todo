@@ -605,10 +605,16 @@ function taskMeta(task, { archivedView = false } = {}) {
   return h('div', { class: 'task-meta' }, ...meta)
 }
 
+const PROGRESS_STEP = 5
+
 function clampProgressValue(value) {
   const number = Number(value)
   if (!Number.isFinite(number)) return 0
   return Math.max(0, Math.min(100, Math.round(number)))
+}
+
+function sliderProgressValue(value) {
+  return Math.round(clampProgressValue(value) / PROGRESS_STEP) * PROGRESS_STEP
 }
 
 function updateInlineProgressVisual(slider, valueEl, value) {
@@ -623,6 +629,7 @@ function updateInlineProgressVisual(slider, valueEl, value) {
 
 function progressBar(task, { editable = false, clickableValue = false } = {}) {
   const progress = clampProgressValue(task.progress)
+  const sliderProgress = sliderProgressValue(progress)
   const band = progressBand(progress)
   const valueProps = {
     class: 'progress-value',
@@ -663,14 +670,14 @@ function progressBar(task, { editable = false, clickableValue = false } = {}) {
     type: 'range',
     min: '0',
     max: '100',
-    step: '1',
-    value: String(progress),
-    dataset: { band, progressFor: task.id },
-    title: '左右拖动调整进度（100% 自动完成）',
+    step: String(PROGRESS_STEP),
+    value: String(sliderProgress),
+    dataset: { band: progressBand(sliderProgress), progressFor: task.id },
+    title: '左右拖动调整进度（5% 步进，100% 自动完成）',
     'aria-label': `任务「${task.title}」的进度`,
-    'aria-valuetext': `${progress}%（${PROGRESS_BAND_LABELS[band]}）`,
+    'aria-valuetext': `${sliderProgress}%（${PROGRESS_BAND_LABELS[progressBand(sliderProgress)]}）`,
   })
-  slider.style.setProperty('--progress', `${progress}%`)
+  slider.style.setProperty('--progress', `${sliderProgress}%`)
   slider.addEventListener('input', () => {
     updateInlineProgressVisual(slider, valueEl, slider.value)
   })

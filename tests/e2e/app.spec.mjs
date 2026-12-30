@@ -141,6 +141,7 @@ test('edits tasks, couples progress and completion, suspends, and persists manua
   await page.locator('#task-due-date').fill(newDue)
   await page.locator('#task-tags').fill('工作, 本周, 工作')
   await page.locator('#task-notes').fill('备注 Alpha\n第二行')
+  await expect(page.locator('#task-progress-range')).toHaveAttribute('step', '5')
   await page.locator('#task-progress-number').fill('60')
   await expect(page.locator('#task-progress-range')).toHaveValue('60')
   await expect(page.locator('#task-progress-label')).toContainText('60%')
@@ -167,8 +168,11 @@ test('edits tasks, couples progress and completion, suspends, and persists manua
   let stored = await harness.getStoredState()
   expect(stored.tasks.find((task) => task.title === '第一（改）')).toMatchObject({ progress: 100, completed: true })
 
-  // Lowering progress below 100% automatically reopens the task.
+  // Lowering progress below 100% automatically reopens the task; dialog slider arrows use 5% steps.
   await openTaskEditor(page, '第一（改）')
+  await page.locator('#task-progress-range').focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(page.locator('#task-progress-number')).toHaveValue('95')
   await page.locator('#task-progress-range').fill('50')
   await expect(page.locator('#task-progress-number')).toHaveValue('50')
   await expect(page.locator('#task-progress-label')).toContainText('未完成')
@@ -223,9 +227,11 @@ test('inline progress slider updates directly, changes color bands, and survives
   await page.mouse.move(box.x + box.width * 0.2, centerY, { steps: 8 })
   await page.mouse.up()
   await expect(slider()).toHaveAttribute('data-band', 'low')
+  await expect(slider()).toHaveAttribute('step', '5')
   const draggedValue = Number(await slider().inputValue())
   expect(draggedValue).toBeGreaterThan(0)
   expect(draggedValue).toBeLessThanOrEqual(30)
+  expect(draggedValue % 5).toBe(0)
   expect(await storedTask()).toMatchObject({ progress: draggedValue, completed: false })
 
   // 1–30 → low band.
@@ -281,6 +287,13 @@ test('inline progress slider updates directly, changes color bands, and survives
   await expect(slider()).toHaveAttribute('data-band', 'zero')
   await expect(slider()).toBeFocused()
   expect(await storedTask()).toMatchObject({ progress: 0, completed: false })
+
+  // Arrow keys step by 5 percentage points as well.
+  await page.keyboard.press('ArrowRight')
+  await expect(slider()).toHaveValue('5')
+  await expect(badge()).toHaveText('5%')
+  await expect(slider()).toBeFocused()
+  expect(await storedTask()).toMatchObject({ progress: 5, completed: false })
 
   // The percentage badge still opens the precise edit dialog.
   await badge().click()
