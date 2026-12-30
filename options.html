@@ -29,9 +29,8 @@
       <nav class="options-tabs" role="tablist" aria-label="设置分类">
         <button id="tab-preferences" class="options-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-preferences" data-tab="preferences" tabindex="0">偏好设置</button>
         <button id="tab-backup" class="options-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-backup" data-tab="backup" tabindex="-1">数据备份</button>
-        <button id="tab-sync" class="options-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-sync" data-tab="sync" tabindex="-1">同步状态</button>
+        <button id="tab-sync" class="options-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-sync" data-tab="sync" tabindex="-1">同步状态 <span id="tab-sync-badge" class="options-tab-badge" hidden>0</span></button>
         <button id="tab-connection" class="options-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-connection" data-tab="connection" tabindex="-1">连接配置 <span id="tab-connection-badge" class="options-tab-badge" hidden>需处理</span></button>
-        <button id="tab-conflicts" class="options-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-conflicts" data-tab="conflicts" tabindex="-1">冲突与问题 <span id="tab-conflicts-badge" class="options-tab-badge" hidden>0</span></button>
       </nav>
 
       <div id="panel-preferences" class="options-panel" role="tabpanel" aria-labelledby="tab-preferences" data-panel="preferences">
@@ -146,6 +145,28 @@
           </div>
         </div>
       </section>
+
+      <section class="card" aria-labelledby="conflicts-title">
+        <div class="card-head">
+          <div>
+            <h2 id="conflicts-title">冲突副本与同步问题</h2>
+            <p>DataRoost 在 doc 集合发生版本冲突时会自动生成冲突副本；它们不会自动成为正式任务或列表。</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <h3 class="subhead">冲突副本</h3>
+          <div id="conflicts-empty" class="empty-line">暂无冲突副本。</div>
+          <div id="conflicts-list" class="item-list"></div>
+
+          <h3 class="subhead subhead-spaced">同步问题</h3>
+          <div id="issues-empty" class="empty-line">暂无同步问题。</div>
+          <div id="issues-list" class="item-list"></div>
+          <div id="failed-actions" class="issue-actions" hidden>
+            <button id="retry-failed-btn" class="btn btn-outline" type="button">重试失败记录</button>
+            <span class="hint">无法重试的校验错误（如 payload_too_large）需要先精简或修正对应任务，再保存或重试。</span>
+          </div>
+        </div>
+      </section>
       </div>
 
       <div id="panel-connection" class="options-panel" role="tabpanel" aria-labelledby="tab-connection" data-panel="connection" hidden>
@@ -245,29 +266,6 @@
       </section>
       </div>
 
-      <div id="panel-conflicts" class="options-panel" role="tabpanel" aria-labelledby="tab-conflicts" data-panel="conflicts" hidden>
-      <section class="card" aria-labelledby="conflicts-title">
-        <div class="card-head">
-          <div>
-            <h2 id="conflicts-title">冲突副本与同步问题</h2>
-            <p>DataRoost 在 doc 集合发生版本冲突时会自动生成冲突副本；它们不会自动成为正式任务或列表。</p>
-          </div>
-        </div>
-        <div class="card-body">
-          <h3 class="subhead">冲突副本</h3>
-          <div id="conflicts-empty" class="empty-line">暂无冲突副本。</div>
-          <div id="conflicts-list" class="item-list"></div>
-
-          <h3 class="subhead subhead-spaced">同步问题</h3>
-          <div id="issues-empty" class="empty-line">暂无同步问题。</div>
-          <div id="issues-list" class="item-list"></div>
-          <div id="failed-actions" class="issue-actions" hidden>
-            <button id="retry-failed-btn" class="btn btn-outline" type="button">重试失败记录</button>
-            <span class="hint">无法重试的校验错误（如 payload_too_large）需要先精简或修正对应任务，再保存或重试。</span>
-          </div>
-        </div>
-      </section>
-      </div>
 
       <p class="page-foot">
         <span id="version-text">Work Todo</span> · MIT License · 无遥测；仅在你配置 DataRoost 后访问所填服务地址。

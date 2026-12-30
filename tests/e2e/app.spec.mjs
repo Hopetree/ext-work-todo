@@ -410,13 +410,13 @@ test('reorders lists by drag and persists order; options default priority affect
   await expect(options.locator('#version-text')).toHaveText(`Work Todo v${manifestInfo.version}`)
 
   // Every settings block lives in its own accessible tab; only the selected panel is visible.
-  await expect(options.getByRole('tab')).toHaveCount(5)
+  await expect(options.getByRole('tab')).toHaveCount(4)
   await expect(options.locator('#tab-preferences')).toHaveAttribute('aria-selected', 'true')
   await expect(options.locator('#panel-preferences')).toBeVisible()
   await expect(options.locator('#panel-backup')).toBeHidden()
   await expect(options.locator('#panel-sync')).toBeHidden()
   await expect(options.locator('#panel-connection')).toBeHidden()
-  await expect(options.locator('#panel-conflicts')).toBeHidden()
+  await expect(options.locator('#conflicts-title')).toBeHidden()
 
   // The periodic sync interval is a custom dropdown with fixed 1/5/15/30/60 minute options.
   await openOptionsTab(options, 'connection')
@@ -432,6 +432,7 @@ test('reorders lists by drag and persists order; options default priority affect
 
   // Metric tiles reserve wider columns for full timestamps (with seconds) than for counters.
   await openOptionsTab(options, 'sync')
+  await expect(options.locator('#conflicts-title')).toBeVisible()
   const statusLayout = await options.evaluate(() => {
     const sync = document.querySelector('#status-last-sync')
     const timer = document.querySelector('#status-last-timer')
@@ -476,7 +477,7 @@ test('reorders lists by drag and persists order; options default priority affect
   await expect(options.locator('#tab-backup')).toBeFocused()
   await expect(options.locator('#panel-backup')).toBeVisible()
   await options.keyboard.press('End')
-  await expect(options.locator('#tab-conflicts')).toHaveAttribute('aria-selected', 'true')
+  await expect(options.locator('#tab-connection')).toHaveAttribute('aria-selected', 'true')
   await options.keyboard.press('Home')
   await expect(options.locator('#tab-preferences')).toHaveAttribute('aria-selected', 'true')
   await expect(options.locator('#panel-preferences')).toBeVisible()

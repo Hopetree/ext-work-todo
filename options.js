@@ -18,7 +18,7 @@ import { enhanceSelects } from './src/custom-select.js'
 
 const byId = (id) => document.getElementById(id)
 
-const TAB_NAMES = ['preferences', 'backup', 'sync', 'connection', 'conflicts']
+const TAB_NAMES = ['preferences', 'backup', 'sync', 'connection']
 const tabButtons = [...document.querySelectorAll('.options-tab[data-tab]')]
 const tabPanels = [...document.querySelectorAll('.options-panel[data-panel]')]
 
@@ -75,7 +75,7 @@ const elements = {
   failedActions: byId('failed-actions'),
   retryFailedBtn: byId('retry-failed-btn'),
   tabConnectionBadge: byId('tab-connection-badge'),
-  tabConflictsBadge: byId('tab-conflicts-badge'),
+  tabSyncBadge: byId('tab-sync-badge'),
   tabs: tabButtons,
   panels: tabPanels,
   versionBadge: byId('version-badge'),
@@ -124,13 +124,17 @@ function toast(message, kind = 'info', duration = 2800) {
   showToast(elements.toast, message, kind, duration)
 }
 
+function normalizeTab(tab) {
+  const candidate = tab === 'conflicts' ? 'sync' : tab
+  return TAB_NAMES.includes(candidate) ? candidate : 'preferences'
+}
+
 function tabFromLocation() {
-  const hash = location.hash.replace(/^#/, '')
-  return TAB_NAMES.includes(hash) ? hash : 'preferences'
+  return normalizeTab(location.hash.replace(/^#/, ''))
 }
 
 function selectOptionsTab(tab, { focus = false, updateHash = true, scroll = false } = {}) {
-  const target = TAB_NAMES.includes(tab) ? tab : 'preferences'
+  const target = normalizeTab(tab)
   activeTab = target
   for (const button of elements.tabs) {
     const selected = button.dataset.tab === target
@@ -299,8 +303,8 @@ function renderStrategy() {
 
 function renderTabBadges() {
   const count = (snapshot.app.conflicts?.length || 0) + (snapshot.app.issues?.length || 0)
-  elements.tabConflictsBadge.hidden = count === 0
-  elements.tabConflictsBadge.textContent = String(count)
+  elements.tabSyncBadge.hidden = count === 0
+  elements.tabSyncBadge.textContent = String(count)
 }
 
 function renderButtons() {
