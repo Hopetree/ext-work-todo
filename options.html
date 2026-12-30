@@ -26,6 +26,15 @@
     <main class="options-main">
       <div id="load-error" class="alert alert-danger" role="alert" hidden></div>
 
+      <nav class="options-tabs" role="tablist" aria-label="设置分类">
+        <button id="tab-preferences" class="options-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-preferences" data-tab="preferences" tabindex="0">偏好设置</button>
+        <button id="tab-backup" class="options-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-backup" data-tab="backup" tabindex="-1">数据备份</button>
+        <button id="tab-sync" class="options-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-sync" data-tab="sync" tabindex="-1">同步状态</button>
+        <button id="tab-connection" class="options-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-connection" data-tab="connection" tabindex="-1">连接配置 <span id="tab-connection-badge" class="options-tab-badge" hidden>需处理</span></button>
+        <button id="tab-conflicts" class="options-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-conflicts" data-tab="conflicts" tabindex="-1">冲突与问题 <span id="tab-conflicts-badge" class="options-tab-badge" hidden>0</span></button>
+      </nav>
+
+      <div id="panel-preferences" class="options-panel" role="tabpanel" aria-labelledby="tab-preferences" data-panel="preferences">
       <section class="card" aria-labelledby="pref-title">
         <div class="card-head">
           <div>
@@ -69,7 +78,9 @@
           </div>
         </div>
       </section>
+      </div>
 
+      <div id="panel-backup" class="options-panel" role="tabpanel" aria-labelledby="tab-backup" data-panel="backup" hidden>
       <section class="card" aria-labelledby="backup-title">
         <div class="card-head">
           <div>
@@ -90,7 +101,9 @@
           <p id="backup-error" class="form-error" role="alert" hidden></p>
         </div>
       </section>
+      </div>
 
+      <div id="panel-sync" class="options-panel" role="tabpanel" aria-labelledby="tab-sync" data-panel="sync" hidden>
       <section class="card" aria-labelledby="sync-title">
         <div class="card-head">
           <div>
@@ -133,7 +146,9 @@
           </div>
         </div>
       </section>
+      </div>
 
+      <div id="panel-connection" class="options-panel" role="tabpanel" aria-labelledby="tab-connection" data-panel="connection" hidden>
       <section class="card" aria-labelledby="connection-title">
         <div class="card-head">
           <div>
@@ -228,7 +243,9 @@
           <p class="hint">等待选择期间新增或修改的本地数据，也会在你确认策略后一并参与合并（选择“以服务器为准”时会被丢弃）。</p>
         </div>
       </section>
+      </div>
 
+      <div id="panel-conflicts" class="options-panel" role="tabpanel" aria-labelledby="tab-conflicts" data-panel="conflicts" hidden>
       <section class="card" aria-labelledby="conflicts-title">
         <div class="card-head">
           <div>
@@ -250,6 +267,7 @@
           </div>
         </div>
       </section>
+      </div>
 
       <p class="page-foot">
         <span id="version-text">Work Todo</span> · MIT License · 无遥测；仅在你配置 DataRoost 后访问所填服务地址。

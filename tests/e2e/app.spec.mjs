@@ -5,6 +5,7 @@ import {
   addDays,
   addTask,
   expectedFriday,
+  openOptionsTab,
   openTaskEditor,
   pickOption,
   setRangeValue,
@@ -408,7 +409,17 @@ test('reorders lists by drag and persists order; options default priority affect
   await expect(options.locator('#version-badge')).toHaveText(`版本 ${manifestInfo.version}`)
   await expect(options.locator('#version-text')).toHaveText(`Work Todo v${manifestInfo.version}`)
 
+  // Every settings block lives in its own accessible tab; only the selected panel is visible.
+  await expect(options.getByRole('tab')).toHaveCount(5)
+  await expect(options.locator('#tab-preferences')).toHaveAttribute('aria-selected', 'true')
+  await expect(options.locator('#panel-preferences')).toBeVisible()
+  await expect(options.locator('#panel-backup')).toBeHidden()
+  await expect(options.locator('#panel-sync')).toBeHidden()
+  await expect(options.locator('#panel-connection')).toBeHidden()
+  await expect(options.locator('#panel-conflicts')).toBeHidden()
+
   // The periodic sync interval is a custom dropdown with fixed 1/5/15/30/60 minute options.
+  await openOptionsTab(options, 'connection')
   const intervalButton = options.locator('#interval-button')
   await expect(intervalButton).toContainText('1 分钟')
   await intervalButton.click()
@@ -420,6 +431,7 @@ test('reorders lists by drag and persists order; options default priority affect
   await expect(options.locator('#interval')).toHaveValue('15')
 
   // Metric tiles reserve wider columns for full timestamps (with seconds) than for counters.
+  await openOptionsTab(options, 'sync')
   const statusLayout = await options.evaluate(() => {
     const sync = document.querySelector('#status-last-sync')
     const timer = document.querySelector('#status-last-timer')
@@ -453,8 +465,29 @@ test('reorders lists by drag and persists order; options default priority affect
   await options.locator('#refresh-status-btn').click()
   await expect(options.locator('#toast')).toContainText('同步状态已刷新')
 
+  await openOptionsTab(options, 'preferences')
   await pickOption(options, 'default-priority', 'high')
   await expect(options.locator('#toast')).toContainText('默认优先级已保存')
+
+  // Tabs support roving focus and arrow/Home/End keyboard navigation.
+  await options.locator('#tab-preferences').focus()
+  await options.keyboard.press('ArrowRight')
+  await expect(options.locator('#tab-backup')).toHaveAttribute('aria-selected', 'true')
+  await expect(options.locator('#tab-backup')).toBeFocused()
+  await expect(options.locator('#panel-backup')).toBeVisible()
+  await options.keyboard.press('End')
+  await expect(options.locator('#tab-conflicts')).toHaveAttribute('aria-selected', 'true')
+  await options.keyboard.press('Home')
+  await expect(options.locator('#tab-preferences')).toHaveAttribute('aria-selected', 'true')
+  await expect(options.locator('#panel-preferences')).toBeVisible()
+
+  // Hash deep links open the matching tab directly.
+  const optionsBaseUrl = options.url().split('#')[0]
+  await options.goto(`${optionsBaseUrl}#connection`)
+  await expect(options.locator('#tab-connection')).toHaveAttribute('aria-selected', 'true')
+  await expect(options.locator('#panel-connection')).toBeVisible()
+  await options.goto(optionsBaseUrl)
+  await expect(options.locator('#tab-preferences')).toHaveAttribute('aria-selected', 'true')
 
   const page = await harness.openPopup()
   await page.locator('#add-list-btn').click()
@@ -566,6 +599,7 @@ test('exports whole data as JSON and restores it by confirmed import without Dat
   await pickOption(options, 'default-priority', 'high')
   await expect(options.locator('#toast')).toContainText('默认优先级已保存')
   await expect(popup.locator('#brand-name')).toHaveText('备份工作台')
+  await openOptionsTab(options, 'backup')
   await expect(options.locator('#backup-summary')).toHaveText(
     '当前数据：1 个列表（已删除 0 个）、3 个任务（已归档 1 个）。',
   )

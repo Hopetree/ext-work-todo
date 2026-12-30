@@ -59,7 +59,7 @@ export class ExtensionHarness {
     this._watch(page)
     await page.setViewportSize({ width, height })
     await page.goto(`chrome-extension://${this.extensionId}/options.html`)
-    await page.locator('#base-url').waitFor()
+    await page.locator('#tab-preferences').waitFor()
     return page
   }
 
@@ -136,4 +136,11 @@ export function expectedFriday(now = new Date()) {
 export function addDays(dateKey, days) {
   const [year, month, day] = dateKey.split('-').map(Number)
   return localIsoDate(new Date(year, month - 1, day + days))
+}
+
+export async function openOptionsTab(page, tab) {
+  const button = page.locator(`#tab-${tab}`)
+  await button.click()
+  await expect(button).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator(`#panel-${tab}`)).toBeVisible()
 }

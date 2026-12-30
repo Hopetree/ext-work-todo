@@ -200,12 +200,19 @@ async function openPopup(app) {
   return page
 }
 
+async function selectOptionsTab(page, tab) {
+  const button = page.locator(`#tab-${tab}`)
+  await button.click()
+  await page.locator(`#panel-${tab}`).waitFor({ state: 'visible' })
+}
+
 async function openOptions(app) {
   const page = await app.ctx.newPage()
   watchPage(app, page)
   await page.setViewportSize({ width: 1100, height: 900 })
   await page.goto(`chrome-extension://${app.id}/options.html`)
-  await page.locator('#base-url').waitFor()
+  await page.locator('#tab-preferences').waitFor()
+  await selectOptionsTab(page, 'connection')
   return page
 }
 
@@ -284,6 +291,7 @@ async function pickCustomOption(page, selectId, value) {
 }
 
 async function saveConfigUi(app, page, { tokenValue, interval = 1, customBaseUrl = null } = {}) {
+  await selectOptionsTab(page, 'connection')
   const targetBaseUrl =
     customBaseUrl || (baseUrl !== 'http://127.0.0.1:8654' ? baseUrl : null)
   if (targetBaseUrl) await page.locator('#base-url').fill(targetBaseUrl)
@@ -311,6 +319,7 @@ async function saveConfigUi(app, page, { tokenValue, interval = 1, customBaseUrl
 }
 
 async function syncNowUi(app, page) {
+  await selectOptionsTab(page, 'sync')
   await waitForStatus(app, (status) => status.state !== 'syncing', {
     timeout: 20_000,
     label: 'sync button to become clickable',
@@ -333,6 +342,7 @@ async function taskTitles(app) {
 }
 
 async function setDefaultPriorityUi(app, value) {
+  await selectOptionsTab(app.control, 'preferences')
   await pickCustomOption(app.control, 'default-priority', value)
   await waitFor(
     app,
@@ -489,6 +499,7 @@ async function scenarioConflict(ctx) {
   await popupA.locator('#banner').waitFor({ state: 'visible' })
   const bannerText = await popupA.locator('#banner-text').textContent()
   assert.match(bannerText, /冲突副本/)
+  await selectOptionsTab(optionsA, 'conflicts')
   await optionsA.locator('.conflict-item').waitFor()
   assert.match(await optionsA.locator('.conflict-item').textContent(), new RegExp(localTitle))
   pass('popup banner and options conflict center both show the copy', bannerText.trim())
@@ -556,6 +567,7 @@ async function scenarioConflict(ctx) {
   )
   await a.ctx.setOffline(false)
   await syncNowUi(a, optionsA)
+  await selectOptionsTab(optionsA, 'conflicts')
   await optionsA.locator('.conflict-item').waitFor()
   assert.match(await optionsA.locator('.conflict-item').textContent(), new RegExp(deleteLocal))
   optionsA.once('dialog', (dialog) => dialog.accept())
@@ -777,6 +789,7 @@ async function scenarioStrategies() {
   assert.equal(dState.settings.defaultPriority, 'low')
   assert.ok(dState.issues.some((issue) => issue.code === 'invalid_record' && issue.id === 'task-invalid-example'))
   assert.equal(dState.issues.some((issue) => issue.code === 'unknown_setting'), false)
+  await selectOptionsTab(d.control, 'conflicts')
   await d.control.locator('#issues-list').waitFor()
   assert.match(await d.control.locator('#issues-list').textContent(), /invalid_record/)
   pass('merge kept local and server data (tasks + KV settings)', `local task + local priority + server data + ${dState.issues.length} reported issue`)
@@ -810,6 +823,7 @@ async function scenarioAuthAndPrivacy() {
   const badStatus = await saveConfigUi(e, e.control, { tokenValue: INVALID_TOKEN, interval: 1 })
   assert.equal(badStatus.state, 'auth_error')
   assert.equal(badStatus.lastError?.code === 'auth_error' || badStatus.lastError?.code === 'unauthorized', true)
+  await selectOptionsTab(e.control, 'sync')
   await e.control.locator('#status-error').waitFor({ state: 'visible' })
   const errorText = await e.control.locator('#status-error').textContent()
   assert.match(errorText, /Token/)
@@ -951,6 +965,7 @@ async function authOnlyCheck() {
   const app = await launchProfile({ name: 'auth-check' })
   const status = await saveConfigUi(app, app.control, { tokenValue: token, interval: 1 })
   assert.equal(status.state, 'auth_error', `expected auth_error, got ${status.state}`)
+  await selectOptionsTab(app.control, 'sync')
   const badgeText = await app.control.locator('#sync-state-badge').textContent()
   const errorText = await app.control.locator('#status-error').textContent()
   assert.match(errorText, /Token/)

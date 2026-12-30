@@ -18,6 +18,10 @@ import { enhanceSelects } from './src/custom-select.js'
 
 const byId = (id) => document.getElementById(id)
 
+const TAB_NAMES = ['preferences', 'backup', 'sync', 'connection', 'conflicts']
+const tabButtons = [...document.querySelectorAll('.options-tab[data-tab]')]
+const tabPanels = [...document.querySelectorAll('.options-panel[data-panel]')]
+
 const elements = {
   loadError: byId('load-error'),
   defaultPriority: byId('default-priority'),
@@ -70,6 +74,10 @@ const elements = {
   issuesList: byId('issues-list'),
   failedActions: byId('failed-actions'),
   retryFailedBtn: byId('retry-failed-btn'),
+  tabConnectionBadge: byId('tab-connection-badge'),
+  tabConflictsBadge: byId('tab-conflicts-badge'),
+  tabs: tabButtons,
+  panels: tabPanels,
   versionBadge: byId('version-badge'),
   versionText: byId('version-text'),
   toast: byId('toast'),
@@ -110,9 +118,35 @@ let formDirty = false
 let projectNameDirty = false
 let backupBusy = false
 let pendingImport = null
+let activeTab = 'preferences'
 
 function toast(message, kind = 'info', duration = 2800) {
   showToast(elements.toast, message, kind, duration)
+}
+
+function tabFromLocation() {
+  const hash = location.hash.replace(/^#/, '')
+  return TAB_NAMES.includes(hash) ? hash : 'preferences'
+}
+
+function selectOptionsTab(tab, { focus = false, updateHash = true, scroll = false } = {}) {
+  const target = TAB_NAMES.includes(tab) ? tab : 'preferences'
+  activeTab = target
+  for (const button of elements.tabs) {
+    const selected = button.dataset.tab === target
+    button.classList.toggle('is-active', selected)
+    button.setAttribute('aria-selected', selected ? 'true' : 'false')
+    button.tabIndex = selected ? 0 : -1
+    if (selected && focus) button.focus()
+  }
+  for (const panel of elements.panels) {
+    panel.hidden = panel.dataset.panel !== target
+  }
+  if (updateHash) {
+    const nextHash = `#${target}`
+    if (location.hash !== nextHash) history.replaceState(null, '', nextHash)
+  }
+  if (scroll) window.scrollTo({ top: 0 })
 }
 
 function applySnapshot(next) {
@@ -136,6 +170,7 @@ function render() {
   renderStrategy()
   renderConflicts()
   renderIssues()
+  renderTabBadges()
   renderButtons()
 }
 
@@ -205,7 +240,7 @@ function syncConsoleText(status, state) {
     : ''
   return [
     `状态：${STATE_LABELS[state] || state}${trigger ? ` · 触发方式：${trigger}` : ''}`,
-    `服务：${status.configured ? status.baseUrl : '未配置（可在下方“DataRoost 连接配置”中填写）'}`,
+    `服务：${status.configured ? status.baseUrl : '未配置（可在“连接配置”标签页中填写）'}`,
     `集合：数据 ${status.dataCollection || '—'}（doc） · 设置 ${status.settingsCollection || '—'}（kv）`,
     `定时：每 ${status.intervalMinutes ?? 1} 分钟 · alarm ${status.scheduled ? '已创建' : '未创建'}`,
     `定时次数：${status.timerSyncCount || 0} · 上次定时触发：${formatDateTime(status.lastTimerSyncAt, true)}`,
@@ -249,6 +284,7 @@ function renderStrategy() {
   const { config, status } = snapshot
   const show = config.configured && status.state === 'needs_strategy'
   elements.strategyCard.hidden = !show
+  elements.tabConnectionBadge.hidden = !show
   if (!show) return
   const names = status.needsStrategy || []
   const labels = names.map((name) =>
@@ -259,6 +295,12 @@ function renderStrategy() {
         : name,
   )
   elements.strategyCollections.textContent = `需要选择策略的集合：${labels.join('、') || '同步集合'}`
+}
+
+function renderTabBadges() {
+  const count = (snapshot.app.conflicts?.length || 0) + (snapshot.app.issues?.length || 0)
+  elements.tabConflictsBadge.hidden = count === 0
+  elements.tabConflictsBadge.textContent = String(count)
 }
 
 function renderButtons() {
@@ -672,7 +714,29 @@ function markFormDirty() {
   updateUrlWarning()
 }
 
+function handleTabKeydown(event) {
+  const currentIndex = elements.tabs.findIndex((tab) => tab.dataset.tab === activeTab)
+  if (currentIndex < 0) return
+  let nextIndex = currentIndex
+  if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % elements.tabs.length
+  else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + elements.tabs.length) % elements.tabs.length
+  else if (event.key === 'Home') nextIndex = 0
+  else if (event.key === 'End') nextIndex = elements.tabs.length - 1
+  else return
+  event.preventDefault()
+  const next = elements.tabs[nextIndex]
+  selectOptionsTab(next.dataset.tab, { focus: true, scroll: true })
+}
+
 function bindEvents() {
+  for (const tab of elements.tabs) {
+    tab.addEventListener('click', () => selectOptionsTab(tab.dataset.tab, { scroll: true }))
+    tab.addEventListener('keydown', handleTabKeydown)
+  }
+  window.addEventListener('hashchange', () => {
+    const next = tabFromLocation()
+    if (next !== activeTab) selectOptionsTab(next, { updateHash: false })
+  })
   elements.defaultPriority.addEventListener('change', changeDefaultPriority)
   elements.projectNameForm.addEventListener('submit', saveProjectName)
   elements.projectName.addEventListener('input', () => {
@@ -750,6 +814,7 @@ function bindEvents() {
 async function init() {
   enhanceSelects()
   bindEvents()
+  selectOptionsTab(tabFromLocation(), { updateHash: false })
   try {
     const manifest = chrome.runtime.getManifest()
     elements.versionBadge.textContent = `版本 ${manifest.version}`
